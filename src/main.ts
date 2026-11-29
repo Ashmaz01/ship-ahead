@@ -224,7 +224,7 @@ function online(){
     hud.hidden = true;
     return;
   }
-  openOnline({board,layer,hud,settings,dice:showDice,exit:showHome,conditions:room=>{
+  const enterLobby = () => openOnline({board,layer,hud,settings,dice:showDice,exit:showHome,conditions:room=>{
     if (!room.game || room.game.phase==='over') { clearMatch(); return; }
     state=room.game;
     const remaining=room.deadline-room.serverNow;
@@ -235,6 +235,12 @@ function online(){
     paintConditions(performance.now());
     settings=local;
   }});
+  const resume = new URLSearchParams(location.search).get('room');
+  if (resume && localStorage.getItem('ship.room.' + resume.toUpperCase())) enterLobby();
+  else showIntro(1, () => {
+    layer.innerHTML = '<section class="screen setup"><h1>How to play online</h1><p>Reach the ferry before the volcano erupts. Create a room and share its code, or join a friend’s room.</p><p>Watch the name at the top. When it is your turn, roll the dice and answer the question on your pillar. While a friend plays, follow their avatar across the island.</p><button class="btn-primary">Enter lobby</button></section>';
+    layer.querySelector('button')!.onclick = enterLobby;
+  });
 }
 function showHome(): void {
   hud.hidden = true;
@@ -496,7 +502,7 @@ function diceFace(n: number): string {
   return Array.from({ length: 9 }, (_, i) => `<i class="${on[n].includes(i) ? 'on' : ''}"></i>`).join('');
 }
 
-async function showDice(value: number): Promise<void> {
+async function showDice(value: number, actor = 'You'): Promise<void> {
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!reduced)cue('roll');
   const faces = ['rotateY(0deg)', 'rotateY(90deg)', 'rotateX(90deg)', 'rotateX(-90deg)', 'rotateY(-90deg)', 'rotateY(180deg)'];
@@ -525,7 +531,7 @@ async function showDice(value: number): Promise<void> {
     await Promise.all([toss.finished, spin.finished]);
   }
   cue('land');
-  layer.querySelector('.dice-wrap p')!.textContent = `You rolled ${value}`;
+  layer.querySelector('.dice-wrap p')!.textContent = `${actor} rolled ${value}`;
   await new Promise(resolve => setTimeout(resolve, 540));
 }
 
@@ -575,7 +581,7 @@ function showQuestion(): void {
           <h2 class="q-prompt" id="qprompt">${promptHtml(q)}</h2>
           ${q.choices
             ? `<div class="choices">${q.choices.map((ch, i) => `<button class="choice" data-act="choose" data-i="${i}"><span class="letter" aria-hidden="true">${'ABCD'[i]}</span><b>${esc(ch)}</b></button>`).join('')}</div>`
-            : `<form class="typed" data-act="typed"><label class="sr-only" for="ans">Your answer</label><input id="ans" ${numeric ? 'inputmode="numeric" pattern="-?[0-9]*"' : ''} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type your answer" data-autofocus><button class="btn-primary" type="submit">Check answer</button></form>`}
+            : `<form class="typed" data-act="typed"><label class="sr-only" for="ans">Your answer</label><input id="ans" ${numeric ? 'inputmode="decimal"' : ''} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type your answer" data-autofocus><button class="btn-primary" type="submit">Check answer</button></form>`}
           <div class="stakes"><div><b>Right:</b>&nbsp;${st.win}</div><div><b>Wrong:</b>&nbsp;${st.lose}</div></div>
         </div>
       </div>

@@ -13,8 +13,42 @@ export function schoolLevel(value: unknown): SchoolLevel {
   return value==='random' || LEVELS.includes(value as Band) ? value as SchoolLevel : 'year13';
 }
 
+function advancedQuestion(rng:Rng,type:QuestionType):Question {
+  const a=randInt(rng,3,18), b=randInt(rng,2,8);
+  const families:Record<QuestionType,[string,number][]> = {
+    mcq:[
+      [`The line y = ${b}x intersects y = x² − ${2*a}x + ${a*(a+b)}. What is the larger x-coordinate?`,a+b],
+      [`The mean of five readings is ${a+b}. One reading of ${a} is replaced by ${a+10}. What is the new total divided by five?`,a+b+2],
+      [`A quadratic x² − kx + ${a*a} has one repeated positive root. Find k.`,2*a],
+      [`A box holds ${a} red flags and ${b} blue flags. Two flags are drawn without replacement. How many ordered pairs of distinct flags have different colours?`,2*a*b]],
+    fill:[
+      [`If f(x) = ${b}x + ${a} and f(g(x)) = ${3*b}x + ${a+2*b}, then g(${a}) = __.`,3*a+2],
+      [`The points (1, ${a+b}) and (4, ${a+4*b}) lie on a line. Its y-coordinate when x = −2 is __.`,a-2*b],
+      [`A quadratic has roots ${a} and −${b}. Its leading coefficient is 2. Its value at x = 1 is __.`,2*(1-a)*(1+b)],
+      [`y varies directly as x² and inversely as z. When x = 2 and z = 4, y = ${a}. When x = 6 and z = 3, y = __.`,12*a]],
+    word:[
+      [`A ferry sells ${3*a} tickets. Adults pay RM${b+5} and children RM${b}. The till holds RM${3*a*b+5*a}. How many tickets were sold to children?`,2*a],
+      [`A rectangle has area ${a*(a+b)} m². Its length exceeds its width by ${b} m. How many metres of fencing enclose it?`,4*a+2*b],
+      [`A water tank starts with ${10*a} L. A pump adds ${3*b} L/min while a leak drains ${b} L/min. After how many minutes will it hold ${10*a+2*b*(a+1)} L?`,a+1],
+      [`Two similar models have heights in the ratio 2 to 3. The larger displaces ${27*a} cm³ of water when submerged. How many cm³ does the smaller displace?`,8*a]],
+    pattern:[
+      [`A quadratic sequence begins ${a}, ${a+b+1}, ${a+2*b+4}, ${a+3*b+9}. Find its seventh term.`,a+6*b+36],
+      [`A beacon doubles its previous pulse count and adds a fixed number: ${a}, ${2*a+b}, ${4*a+3*b}. What is the fifth count?`,16*a+15*b],
+      [`Two arithmetic sequences alternate: ${a}, ${3*a}, ${a+b}, ${3*a-1}, ${a+2*b}, ${3*a-2}. What is the ninth term?`,a+4*b],
+      [`A geometric sequence begins ${a}, ${a*b}, ${a*b*b}. Find the sum of its first four terms.`,a*(1+b+b*b+b*b*b)]]
+  };
+  const [prompt,value]=pick(rng,families[type]);
+  const q:Question={id:'advanced/'+type+'/'+prompt, band:'form45',subject:'math',type,difficulty:'hard',prompt};
+  if(type==='mcq'){
+    q.choices=shuffle(rng,[value,value+b,value-b,value+1]).map(String);
+    q.answerIndex=q.choices.indexOf(String(value));
+  }else q.answers=[String(value)];
+  return q;
+}
+
 export function schoolQuestion(rng:Rng, level:SchoolLevel, type:QuestionType, difficulty:Difficulty):Question {
   const band=level==='random'?pick(rng,LEVELS):level;
+  if(band==='form45' && difficulty==='hard')return advancedQuestion(rng,type);
   if(band==='year13' && type!=='pattern')return {...generateMath(rng,type,difficulty),band};
   const limit={easy:5,medium:9,hard:14}[difficulty];
   const a=randInt(rng,2,limit), b=randInt(rng,2,limit+1);
@@ -102,7 +136,7 @@ export function questionDeck(band:Band,type:QuestionType,d:Difficulty):Question[
   if(!deck){
     const rng=createRng(84127), unique=new Map<string,Question>();
     for(let i=0;i<800;i++){
-      const q=i%2?extraQuestion(rng,band,type,d):schoolQuestion(rng,band,type,d);
+      const q=i%2 && !(band==='form45' && d==='hard')?extraQuestion(rng,band,type,d):schoolQuestion(rng,band,type,d);
       unique.set(q.prompt,q);
     }
     deck=[...unique.values()];decks.set(key,deck);
@@ -116,5 +150,16 @@ export function drawMath(rng:Rng,bands:Band[],type:QuestionType,d:Difficulty,use
     for(const deck of decks)for(const q of deck)used.delete(q.prompt);
     available=decks;
   }
-  const q=pick(rng,pick(rng,available));used.add(q.prompt);return q;
+  const pool=pick(rng,available);
+  const family=(prompt:string)=>prompt.replace(/[-−]?\d+(?:\.\d+)?/g,'#');
+  const counts=new Map<string,number>();
+  for(const prompt of used){
+    const key=family(prompt);
+    counts.set(key,(counts.get(key)??0)+1);
+  }
+  const count=(q:Question)=>counts.get(family(q.prompt))??0;
+  const lowest=Math.min(...pool.map(count));
+  const q=pick(rng,pool.filter(item=>count(item)===lowest));
+  used.add(q.prompt);
+  return q;
 }

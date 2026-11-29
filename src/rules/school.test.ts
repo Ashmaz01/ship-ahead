@@ -30,3 +30,15 @@ it('counts distinct playable prompts across every preset',()=>{
   expect(prompts.size).toBeGreaterThan(3000);
   console.log('Distinct math prompts:',prompts.size);
 });
+
+it('rotates four distinct senior hard tasks before revisiting a template',()=>{
+  for(const type of ['mcq','fill','word','pattern'] as const){
+    const rng=createRng(43),used=new Set<string>(),families=new Set<string>();
+    for(let i=0;i<4;i++){
+      const q=drawMath(rng,['form45'],type,'hard',used);
+      families.add(q.prompt.replace(/[-−]?\d+/g,'#'));
+      expect(isCorrect(q,q.answerIndex??correctAnswerText(q))).toBe(true);
+    }
+    expect(families.size).toBe(4);
+  }
+});

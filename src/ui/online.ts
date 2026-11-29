@@ -16,7 +16,7 @@ interface Room {
 }
 interface Options {
   board:BoardScene; layer:HTMLElement; hud:HTMLElement; settings:object; exit:()=>void;
-  conditions:(room:Room)=>void; dice:(value:number)=>Promise<void>;
+  conditions:(room:Room)=>void; dice:(value:number,actor:string)=>Promise<void>;
 }
 export function openOnline(o:Options){
   const {layer,board,hud}=o;
@@ -52,7 +52,10 @@ export function openOnline(o:Options){
         if(room.game){
           if(before?.game&&room.rev===before.rev+1){
             const roll=room.events.find(e=>e.type==='roll');
-            if(roll?.type==='roll'){await o.dice(roll.value);}
+            if(roll?.type==='roll'){
+              await o.dice(roll.value, roll.playerId===room.seat?'You':room.game.players[roll.playerId].name);
+            }
+            if(room.events.some(e=>e.type==='move'||e.type==='lavaHit'))layer.innerHTML='';
             await board.play(room.events);
           }
           board.setup(room.game);
@@ -87,8 +90,8 @@ export function openOnline(o:Options){
     const me=room.seat,g=room.game;
     if(!g){
       const invite=location.hostname==='shipahead.ashmaz.app'?code:location.origin+location.pathname+'?room='+code;
-      layer.innerHTML=`<section class="screen setup"><h1>Ferry crew</h1><h2>Room ${esc(code)}</h2><p>Math · ${selectedBands(room.settings.schoolLevels??room.settings.schoolLevel).map(b=>SCHOOL_LABEL[b]).join(' + ')}</p>
-      <label>Invitation <input readonly value="${esc(invite)}"></label><button class="btn-secondary" data-online="share">Share invite</button>
+      layer.innerHTML=`<section class="screen setup room-lobby"><h1>Ferry crew</h1><h2>Room ${esc(code)}</h2><p>Math · ${selectedBands(room.settings.schoolLevels??room.settings.schoolLevel).map(b=>SCHOOL_LABEL[b]).join(' + ')}</p>
+      <label>${invite===code?'Room code to share':'Invitation link'} <input readonly value="${esc(invite)}"></label><button class="btn-secondary" data-online="share">Share invite</button>
       <div class="list">${room.members.map((m,i)=>`<div>${avatar(m.color)} ${esc(m.name)}${i===0?' · Host':''}</div>`).join('')}</div>
       ${me===0?`<button class="btn-primary" data-online="start" ${room.members.length<2?'disabled':''}>Start race</button>`:'<p>Waiting for the host to start.</p>'}
       ${status()}<button class="btn-secondary" data-online="leave">Leave room</button></section>`;return;
@@ -99,9 +102,13 @@ export function openOnline(o:Options){
       return;
     }
     const p=g.players[g.current],mine=me===g.current,q=g.pending?.question;
-    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${esc(p.name)}’s turn</strong> · ${p.points} pts <button data-online="view">Map</button></div>
-    <section class="net-panel">${room.feedback?`<p role="status">${esc(room.feedback)}</p>`:''}
-    ${q?`<small>${q.band?SCHOOL_LABEL[q.band]:'Math'}</small><h2>${esc(q.prompt)}</h2><span data-seconds></span>${q.choices?q.choices.map((v,i)=>`<button data-online="answer" data-value="${i}" ${mine?'':'disabled'}>${esc(v)}</button>`).join(''):mine?'<form data-answer><input name="response" required placeholder="Your answer"><button>Check answer</button></form>':''}`:
+    const answerEvent=room.events.find(e=>e.type==='answer');
+    const feedback=answerEvent?.type==='answer'
+      ? (answerEvent.playerId===me?'You':g.players[answerEvent.playerId].name)+(answerEvent.correct?' answered correctly.':' missed the question.')+' Answer: '+answerEvent.answer
+      : room.feedback;
+    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${mine?'Your turn':esc(p.name)+'’s turn'}</strong> · ${p.points} pts <button data-online="view">Map</button></div>
+    <section class="net-panel">${feedback?`<p role="status">${esc(feedback)}</p>`:''}
+    ${q?`<small>${q.band?SCHOOL_LABEL[q.band]:'Math'}</small><h2>${esc(q.prompt)}</h2><span data-seconds></span>${q.choices?q.choices.map((v,i)=>`<button data-online="answer" data-value="${i}" ${mine?'':'disabled'}>${esc(v)}</button>`).join(''):mine?'<form data-answer><label>Your answer<input name="response" required placeholder="Type your answer"></label><button>Check answer</button></form>':''}`:
     mine?`${p.powers.map(power=>`<button data-online="power" data-value="${power}">${POWER_LABEL[power]}</button>`).join('')}
     ${p.powers.includes('pushback')?`<select aria-label="Push back target" data-target>${g.players.filter(x=>!x.boarded&&x.id!==me).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`:''}
     <button class="btn-primary" data-online="roll">Roll dice</button>`:`<p>Watching ${esc(p.name)}’s turn</p>`}

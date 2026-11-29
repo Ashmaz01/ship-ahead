@@ -114,7 +114,7 @@ export default class BoardScene extends Phaser.Scene {
     const camera = this.cameras.main;
     const actor = this.tokens.get(this.activeId)?.box;
     const wide = this.overview || !actor;
-    const zoom = wide ? VIEW.w * 2 / 1600 : 2.4;
+    const zoom = wide ? VIEW.w * 2 / 1600 : 2.65;
     const immediate = snap || reducedMotion();
     const blend = immediate ? 1 : 1 - Math.exp(-delta / 165);
     const nextZoom = Phaser.Math.Linear(camera.zoom, zoom, blend);
@@ -166,7 +166,9 @@ export default class BoardScene extends Phaser.Scene {
   /** Moves a token one pillar at a time so players can count the steps. */
   private async hop(id: number, from: number, to: number): Promise<void> {
     const token = this.tokens.get(id)!;
+    this.overview = false;
     this.focusPlayer(id);
+    await this.wait(420);
     const dir = to > from ? 1 : -1;
     for (let i = from; i !== to; i += dir) {
       const next = this.pts[i + dir];
@@ -185,7 +187,7 @@ export default class BoardScene extends Phaser.Scene {
       const base = 54 / token.avatar.height;
       const peak = Phaser.Math.Clamp(Math.hypot(dx, next.y - startY) * .26, 13, 30);
       await this.tween({
-        targets: step, progress: 1, duration: 480, ease: 'Linear',
+        targets: step, progress: 1, duration: 640, ease: 'Linear',
         onUpdate: () => {
           const phase = step.progress;
           const flight = Phaser.Math.Clamp((phase - .15) / .67, 0, 1);
