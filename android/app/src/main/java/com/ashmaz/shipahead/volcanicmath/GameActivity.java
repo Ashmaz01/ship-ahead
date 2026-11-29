@@ -6,6 +6,7 @@ import java.io.InputStream;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.graphics.Insets;
 import android.webkit.*;
 import android.widget.*;
@@ -13,17 +14,26 @@ public final class GameActivity extends Activity {
     private static final String HOST = "shipahead.ashmaz.app";
     private WebView game;
     private LinearLayout root;
+    private int keyboardOverlap;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-            v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
-            return insets;
-        });
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                int overlap = Math.max(0, insets.getInsets(WindowInsets.Type.ime()).bottom - bars.bottom);
+                if (overlap != keyboardOverlap) {
+                    keyboardOverlap = overlap;
+                    reportKeyboard();
+                }
+                return insets;
+            });
+        }
         game = new WebView(this);
         game.getSettings().setUseWideViewPort(true);
         game.getSettings().setSupportZoom(false);
@@ -77,11 +87,16 @@ public final class GameActivity extends Activity {
             @Override public void onReceivedError(WebView view, WebResourceRequest r, WebResourceError err) {
                 if (r.isForMainFrame()) retry.setVisibility(Button.VISIBLE);
             }
+            @Override public void onPageFinished(WebView view,String url) { reportKeyboard(); }
             @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
                 retry.setVisibility(Button.GONE);
             }
         });
         if (state == null || game.restoreState(state) == null) game.loadUrl("https://"+HOST+"/");
+    }
+    private void reportKeyboard() {
+        if (game != null) game.evaluateJavascript(
+            "window.shipKeyboardPixels=" + keyboardOverlap + ";window.dispatchEvent(new Event('shipkeyboard'))", null);
     }
     @Override protected void onSaveInstanceState(Bundle state) { super.onSaveInstanceState(state); game.saveState(state); }
     @Override protected void onPause() { game.onPause(); super.onPause(); }

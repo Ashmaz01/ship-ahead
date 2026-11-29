@@ -85,6 +85,31 @@ jobs:
                       return box.width>0 && box.left>=-1 && box.top>=-1 && box.right<=viewport.width+1 && box.bottom<=viewport.height+1;
                     });
                   """), (width,height)
+              # Exercise both Android keyboard paths against the built game's panel styles.
+              metrics = dict(width=412, height=892, deviceScaleFactor=3, mobile=True)
+              for panel in ["sheet", "net-panel"]:
+                  browser.execute_script("""
+                    const panel=arguments[0], layer=document.querySelector('#layer');
+                    layer.innerHTML=panel==='sheet'
+                      ? '<div class="scrim"><div class="sheet"><div class="q-body"><h2>Question</h2><form class="typed"><input></form></div></div></div>'
+                      : '<div class="net-panel"><h2>Question</h2><form data-answer><input></form></div>';
+                    layer.querySelector('input').focus({preventScroll:true});
+                  """, panel)
+                  geometry = "const r=document.querySelector('#stage').getBoundingClientRect(); return [r.x,r.y,r.width,r.height]"
+                  before = browser.execute_script(geometry)
+                  for native in [True, False]:
+                      if native:
+                          browser.execute_script("window.shipKeyboardPixels=900; dispatchEvent(new Event('shipkeyboard'))")
+                      else:
+                          browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", dict(metrics, height=592))
+                      WebDriverWait(browser, 5).until(lambda d: d.execute_script("""
+                        const el=document.querySelector('#layer input'), r=el.getBoundingClientRect();
+                        return el.closest('[data-keyboard-panel]') && r.top>=0 && r.bottom<=593;
+                      """))
+                      assert browser.execute_script(geometry)==before
+                      browser.execute_script("window.shipKeyboardPixels=0; dispatchEvent(new Event('shipkeyboard'))")
+                      browser.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", metrics)
+                      WebDriverWait(browser, 5).until(lambda d: not d.find_elements(By.CSS_SELECTOR, '[data-keyboard-panel]'))
               server.shutdown()
               browser.get("https://shipahead.ashmaz.app/policy/")
               result=browser.execute_async_script("""

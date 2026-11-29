@@ -327,3 +327,18 @@ html, body { overscroll-behavior: none; touch-action: none; }
   background: linear-gradient(0deg,#142933 7%,transparent 78%), url('./assets/volcano.webp') center / cover; }
 .game-home h1 { color: white; font-size: 56px; line-height: 1; margin-bottom: 16px; text-shadow: 0 2px 6px #16232a; }
 .game-home h1 span { display:block; color:#ffe39d; font-size:24px; margin-top:8px; }
+
+.sheet[data-keyboard-panel] {
+  margin-bottom: var(--keyboard-inset);
+  max-height: calc(100% - var(--keyboard-inset));
+}
+.sheet[data-keyboard-panel] .q-body { overflow-y: auto; min-height: 0; }
+#layer .net-panel[data-keyboard-panel] {
+  bottom: calc(8px + var(--keyboard-inset));
+  max-height: calc(100% - 20px - var(--keyboard-inset));
+}
+input[data-keyboard-panel="field"] {
+  position: relative;
+  z-index: 5;
+  transform: translateY(calc(-1 * var(--field-lift)));
+}

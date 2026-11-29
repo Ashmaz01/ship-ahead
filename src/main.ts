@@ -77,16 +77,53 @@ const hud = document.getElementById('hud')!;
 const layer = document.getElementById('layer')!;
 const live = document.getElementById('live')!;
 
+let fullHeight = 0;
+let lastWidth = 0;
+let editing = false;
+let raised: HTMLElement | null = null;
+const editable = 'input:not([readonly]):is([type=text], [type=number], [type=email], [type=search], :not([type])), textarea';
+
 function fit(): void {
   const viewport = window.visualViewport;
   const width = viewport?.width ?? document.documentElement.clientWidth;
   const height = viewport?.height ?? document.documentElement.clientHeight;
   if (!width || !height) return;
-  const scale = Math.min(width / VIEW.w, height / VIEW.h);
+  const field = document.activeElement instanceof HTMLElement && document.activeElement.matches(editable)
+    ? document.activeElement : null;
+  const nativePixels = (window as Window & {shipKeyboardPixels?:number}).shipKeyboardPixels ?? 0;
+  // Older WebViews resize the viewport. Keep the pre-keyboard size until it expands again.
+  if (!fullHeight || width !== lastWidth || (!field && !editing) || height >= fullHeight) fullHeight = height;
+  lastWidth = width;
+  const keyboardResized = fullHeight - height > 64;
+  editing = Boolean(field) || keyboardResized || nativePixels > 0;
+  const scale = Math.min(width / VIEW.w, fullHeight / VIEW.h);
   const x = (viewport?.offsetLeft ?? 0) + (width - VIEW.w * scale) / 2;
-  const y = (viewport?.offsetTop ?? 0) + (height - VIEW.h * scale) / 2;
+  const y = (viewport?.offsetTop ?? 0) + (fullHeight - VIEW.h * scale) / 2;
   stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  const visible = Math.min(height, document.documentElement.clientHeight - nativePixels / window.devicePixelRatio);
+  const covered = Math.max(0,(fullHeight + VIEW.h * scale) / 2 - visible);
+  const lifted = field && covered > 0 && (keyboardResized || nativePixels)
+    ? field.closest<HTMLElement>('.sheet, .net-panel') ?? field : null;
+  if (raised && raised !== lifted) raised.removeAttribute('data-keyboard-panel');
+  raised = lifted;
+  if (!lifted || !field) return;
+  lifted.dataset.keyboardPanel = lifted === field ? 'field' : 'question';
+  stage.style.setProperty('--keyboard-inset', `${covered / scale}px`);
+  if (lifted === field) {
+    lifted.style.setProperty('--field-lift','0px');
+    const overflow = field.getBoundingClientRect().bottom - ((viewport?.offsetTop ?? 0) + visible) + 12;
+    lifted.style.setProperty('--field-lift', `${Math.max(0,overflow) / scale}px`);
+  } else {
+    const container = field.closest<HTMLElement>('.q-body, .net-panel');
+    if (container) {
+      const overflow = field.getBoundingClientRect().bottom + 8 - container.getBoundingClientRect().bottom;
+      if (overflow > 0) container.scrollTop += overflow / scale;
+    }
+  }
 }
+window.addEventListener('shipkeyboard', fit);
+document.addEventListener('focusin', fit);
+document.addEventListener('focusout', () => requestAnimationFrame(fit));
 window.addEventListener('resize', fit);
 window.addEventListener('pageshow', fit);
 window.visualViewport?.addEventListener('resize', fit);
