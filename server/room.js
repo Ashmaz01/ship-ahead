@@ -80,7 +80,7 @@ function take(room,data,now){
   }else fail('Unknown move.');
   if(data.action!=='answer')room.feedback='';
   room.turnStart=now;
-  room.questionEnd=g.phase==='question' && g.setup.timer ? now+DIFFICULTY[g.setup.difficulty].seconds*1000 : 0;
+  room.questionEnd=g.phase==='question' && g.setup.timer && !data.waitForDisplay ? now+DIFFICULTY[g.setup.difficulty].seconds*1000 : 0;
   if(g.phase==='over')room.ended=room.events.some(e=>e.reason==='boarded')?'boarded':'eruption';
 }
 
@@ -118,7 +118,17 @@ export async function roomRequest(request,db){
       await db.prepare('INSERT INTO presence VALUES (?,?,?) ON CONFLICT(room,seat) DO UPDATE SET seen=excluded.seen').bind(id,seat,now).run();
     }
     if(observe(room,now,presence?.seen||0))changed=true;
-    else if(data.action==='start'){
+    else if(data.action==='ready'){
+      if(!g || g.phase!=='question' || seat!==g.current || rec.revision!==data.rev)fail('The question has changed.',409);
+      if(g.setup.timer && !room.questionEnd){
+        const end=now+DIFFICULTY[g.setup.difficulty].seconds*1000;
+        // Clock-only update: keep the question revision and never extend a running clock.
+        const result=await db.prepare("UPDATE rooms SET body=json_set(body,'$.questionEnd',?) WHERE id=? AND revision=? AND json_extract(body,'$.questionEnd')=0")
+          .bind(end,id,rec.revision).run();
+        if(!result.meta.changes)fail('Room updated. Try again.',409);
+        room.questionEnd=end;
+      }
+    }else if(data.action==='start'){
       if(seat!==0||g||room.members.length<2)fail('Only the host can start with at least two players.');
       room.game=createGame({...room.settings,players:room.members.map(({name,color})=>({name,color}))},bank);
       const history=new Set(room.members.flatMap(p=>p.recent||[]));

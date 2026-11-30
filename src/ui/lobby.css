@@ -38,3 +38,10 @@
   flex-shrink: 0;
 }
 #layer .net-panel:not([data-keyboard-panel]) { max-height: calc(100% - 208px); }
+
+#layer .room-entry { overflow-y:auto; }
+.room-entry [data-join] { gap:10px; }
+.room-entry fieldset { margin:0; border:1px solid #756c7d; border-radius:10px; }
+.room-entry .level-grid, .room-entry .room-settings { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.room-entry .level-grid label, .room-entry .timer-check { display:flex; align-items:center; gap:8px; }
+.room-entry [data-join] input[type=checkbox] { min-height:0; width:20px; height:20px; }
