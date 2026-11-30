@@ -1,4 +1,4 @@
-import {selectedBands} from '../src/rules/school';
+import {selectedBands,questionDeck,promptKey} from '../src/rules/school';
 import { createGame, roll, answer, expireMatch, endTurn, usePower, standings } from '../src/rules/game';
 import { createRng } from '../src/rules/rng';
 import { DIFFICULTY } from '../src/rules/config';
@@ -25,7 +25,7 @@ function options(data){
 }
 function member(data){
   if(typeof data.name!=='string'||!data.name.trim()||!palette.includes(data.color))fail('Choose a crew member and enter your name.');
-  return {name:data.name.trim().slice(0,18),color:data.color,token:crypto.randomUUID()};
+  return {name:data.name.trim().slice(0,18),color:data.color,recent:Array.isArray(data.recent)?data.recent.slice(-100).filter(x=>typeof x==='string' && /^[0-9a-z]{1,7}$/.test(x)):[],token:crypto.randomUUID()};
 }
 function view(room,id,seat,rev){
   const {members,settings,game,deadline,questionEnd,feedback,events}=room;
@@ -102,6 +102,7 @@ export async function roomRequest(request,db){
     const rec=await db.prepare('SELECT body, revision FROM rooms WHERE id=? AND expires>?').bind(id,now).first();
     if(!rec)fail('Room expired or code incorrect.',404);
     const room=JSON.parse(rec.body);
+    if(data.action==='avatars')return json({taken:room.members.map(p=>p.color)});
     if(room.game)Object.assign(room.game,{bank,used:new Set(room.game.used),rng:createRng(crypto.getRandomValues(new Uint32Array(1))[0])});
     let seat=room.members.findIndex(p=>'Bearer '+p.token===request.headers.get('Authorization'));
     let changed=false,token;
@@ -120,6 +121,16 @@ export async function roomRequest(request,db){
     else if(data.action==='start'){
       if(seat!==0||g||room.members.length<2)fail('Only the host can start with at least two players.');
       room.game=createGame({...room.settings,players:room.members.map(({name,color})=>({name,color}))},bank);
+      const history=new Set(room.members.flatMap(p=>p.recent||[]));
+      if(history.size){
+        for(const band of selectedBands(room.settings.schoolLevels??room.settings.schoolLevel)){
+          for(const type of room.settings.qtypes){
+            for(const q of questionDeck(band,type,room.settings.difficulty)){
+              if(history.has(promptKey(q.prompt)))room.game.used.add(q.prompt);
+            }
+          }
+        }
+      }
       room.deadline=room.settings.matchMinutes?now+room.settings.matchMinutes*60000:0;
       room.turnStart=now;changed=true;
     }else if(!['poll','join'].includes(data.action)){

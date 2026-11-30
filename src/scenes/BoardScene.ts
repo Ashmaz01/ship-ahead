@@ -74,7 +74,7 @@ export default class BoardScene extends Phaser.Scene {
   }
 
   /** Paints a new game: pillars, lava and player tokens. */
-  setup(s: GameState): void {
+  setup(s: GameState, overview = false): void {
     this.departed=s.escapeOrder.length; this.danger=false;
     this.board = s.board;
     this.lavaFront = s.lavaFront;
@@ -92,7 +92,7 @@ export default class BoardScene extends Phaser.Scene {
     }
     this.paint();
     this.placeTokens(false);
-    this.overview = false;
+    this.overview = overview;
     this.focusPlayer(s.current);
     this.frameBoard(0, true);
   }
@@ -134,7 +134,8 @@ export default class BoardScene extends Phaser.Scene {
   }
 
   /** Plays rule events in order. Resolves when the board has caught up. */
-  async play(events: GameEvent[]): Promise<void> {
+  async play(events: GameEvent[], keepView = false): Promise<void> {
+    if (!keepView && events.some(e=>e.type==='move'||e.type==='lavaHit')) this.overview = false;
     for (const e of events) {
       if (e.type === 'move') await this.hop(e.playerId, e.from, e.to);
       else if (e.type === 'lava') {
@@ -166,7 +167,6 @@ export default class BoardScene extends Phaser.Scene {
   /** Moves a token one pillar at a time so players can count the steps. */
   private async hop(id: number, from: number, to: number): Promise<void> {
     const token = this.tokens.get(id)!;
-    this.overview = false;
     this.focusPlayer(id);
     await this.wait(420);
     const dir = to > from ? 1 : -1;

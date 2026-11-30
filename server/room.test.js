@@ -13,6 +13,8 @@ it('shares a room, enforces seats, restores a session and skips an offline quest
   }
   const a=await call('','',{name:'Aina',color:'#2DD4BF',subjects:['math'],qtypes:['mcq'],matchMinutes:0});
   expect(a.status).toBe(200);
+  expect((await call(a.id,'',{action:'avatars'})).taken).toEqual(['#2DD4BF']);
+  expect((await call(a.id,'',{action:'join',name:'Amir',color:'#2DD4BF'})).error).toMatch(/taken/);
   const b=await call(a.id,'',{action:'join',name:'Amir',color:'#60A5FA'});
   expect(b.seat).toBe(1);
   const start=await call(a.id,a.token,{action:'start',rev:b.rev});

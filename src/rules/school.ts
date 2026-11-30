@@ -17,21 +17,25 @@ function advancedQuestion(rng:Rng,type:QuestionType):Question {
   const a=randInt(rng,3,18), b=randInt(rng,2,8);
   const families:Record<QuestionType,[string,number][]> = {
     mcq:[
+      [`A shop raises RM${20*a} by 25%, then deducts RM${b*5}. Split the new bill equally among five crews. How many ringgit per crew?`,5*a-b],
       [`The line y = ${b}x intersects y = x² − ${2*a}x + ${a*(a+b)}. What is the larger x-coordinate?`,a+b],
       [`The mean of five readings is ${a+b}. One reading of ${a} is replaced by ${a+10}. What is the new total divided by five?`,a+b+2],
       [`A quadratic x² − kx + ${a*a} has one repeated positive root. Find k.`,2*a],
       [`A box holds ${a} red flags and ${b} blue flags. Two flags are drawn without replacement. How many ordered pairs of distinct flags have different colours?`,2*a*b]],
     fill:[
+      [`Solve for x: (3x + ${3*b}) ÷ 3 − ${a} = ${2*b}.`,a+b],
       [`If f(x) = ${b}x + ${a} and f(g(x)) = ${3*b}x + ${a+2*b}, then g(${a}) = __.`,3*a+2],
       [`The points (1, ${a+b}) and (4, ${a+4*b}) lie on a line. Its y-coordinate when x = −2 is __.`,a-2*b],
       [`A quadratic has roots ${a} and −${b}. Its leading coefficient is 2. Its value at x = 1 is __.`,2*(1-a)*(1+b)],
       [`y varies directly as x² and inversely as z. When x = 2 and z = 4, y = ${a}. When x = 6 and z = 3, y = __.`,12*a]],
     word:[
+      [`A boat travels ${a*b} km at ${b} km/h, waits 30 minutes, then travels ${2*a*b} km at ${2*b} km/h. How many minutes pass from start to finish?`,120*a+30],
       [`A ferry sells ${3*a} tickets. Adults pay RM${b+5} and children RM${b}. The till holds RM${3*a*b+5*a}. How many tickets were sold to children?`,2*a],
       [`A rectangle has area ${a*(a+b)} m². Its length exceeds its width by ${b} m. How many metres of fencing enclose it?`,4*a+2*b],
       [`A water tank starts with ${10*a} L. A pump adds ${3*b} L/min while a leak drains ${b} L/min. After how many minutes will it hold ${10*a+2*b*(a+1)} L?`,a+1],
       [`Two similar models have heights in the ratio 2 to 3. The larger displaces ${27*a} cm³ of water when submerged. How many cm³ does the smaller displace?`,8*a]],
     pattern:[
+      [`A sequence triples each term then subtracts ${b}. Starting at ${a+b}, how much larger is the fourth term than the second?`,24*a+12*b],
       [`A quadratic sequence begins ${a}, ${a+b+1}, ${a+2*b+4}, ${a+3*b+9}. Find its seventh term.`,a+6*b+36],
       [`A beacon doubles its previous pulse count and adds a fixed number: ${a}, ${2*a+b}, ${4*a+3*b}. What is the fifth count?`,16*a+15*b],
       [`Two arithmetic sequences alternate: ${a}, ${3*a}, ${a+b}, ${3*a-1}, ${a+2*b}, ${3*a-2}. What is the ninth term?`,a+4*b],
@@ -109,10 +113,12 @@ function extraQuestion(rng:Rng,band:Band,type:QuestionType,d:Difficulty):Questio
       year13:[[`There are ${a+b} shells. ${b} wash away. How many remain?`,a],
         [`A crew packs ${b} bags with ${a} apples each. How many apples altogether?`,a*b],
         [`How many minutes are in ${b} hours?`,60*b]],
-      year46:[[`A map is ${a+b} cm long and ${b} cm wide. Find its perimeter in cm.`,2*(a+2*b)],
+      year46:[[`Share (${a*b} + ${b*b}) marbles equally among ${b} players. How many marbles does each receive?`,a+b],
+        [`A map is ${a+b} cm long and ${b} cm wide. Find its perimeter in cm.`,2*(a+2*b)],
         [`What is the average of ${a}, ${a+b} and ${a+2*b}?`,a+b],
         [`How many grams are in ${a} kg and ${b*10} g?`,a*1000+b*10]],
-      form13:[[`A triangle has angles of ${a+20}° and ${b+40}°. Find its third angle in degrees.`,120-a-b],
+      form13:[[`Evaluate (${b} × ${a+b} − ${a*b}) ÷ ${b} + ${a}.`,a+b],
+        [`A triangle has angles of ${a+20}° and ${b+40}°. Find its third angle in degrees.`,120-a-b],
         [`Paint is mixed in a ratio of 2 to 3. For ${2*a} litres of blue, how many litres of white are needed?`,3*a],
         [`A tank is ${a} m long, ${b} m wide and 2 m tall. Find its volume in cubic metres.`,2*a*b]],
       form45:[[`A workshop pays RM${a*100} in fixed costs and RM${b} per kit. What is the cost in ringgit for 20 kits?`,100*a+20*b],
@@ -129,6 +135,12 @@ function extraQuestion(rng:Rng,band:Band,type:QuestionType,d:Difficulty):Questio
     q.answerIndex=q.choices.indexOf(String(value));
   }else q.answers=[String(value)];
   return q;
+}
+// Compact identifiers keep a room invitation request under the mobile API size limit.
+export function promptKey(prompt:string):string {
+  let hash=2166136261;
+  for(let i=0;i<prompt.length;i++)hash=Math.imul(hash^prompt.charCodeAt(i),16777619);
+  return (hash>>>0).toString(36);
 }
 export function questionDeck(band:Band,type:QuestionType,d:Difficulty):Question[]{
   const key=[band,type,d].join('/');

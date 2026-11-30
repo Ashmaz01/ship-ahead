@@ -29,3 +29,12 @@
 }
 #layer .net-panel { overflow-y: auto; max-height: calc(100% - 76px); }
 #layer .room-lobby { overflow-y: auto; }
+
+.net-top button[data-online=view] {
+  background: #304458;
+  color: white;
+  border: 1px solid #8fa8bd;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+#layer .net-panel:not([data-keyboard-panel]) { max-height: calc(100% - 208px); }

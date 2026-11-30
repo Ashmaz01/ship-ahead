@@ -66,6 +66,16 @@ const defaults = (): Settings => ({
 
 let settings: Settings = { ...defaults(), ...(store<Settings>(STORE) ?? {}) };
 
+const reserved = new Set<string>();
+const invalidCrew = settings.players.filter(player => {
+  if (!PLAYER_COLORS.includes(player.color) || reserved.has(player.color)) return true;
+  reserved.add(player.color);
+  return false;
+});
+for (const player of invalidCrew) {
+  const free = PLAYER_COLORS.find(color => !reserved.has(color));
+  if (free) { player.color = free; reserved.add(free); }
+}
 settings.subjects=['math'];
 settings.schoolLevels=selectedBands(store<Settings>(STORE)?.schoolLevels ?? settings.schoolLevel);
 Object.assign(sound,{music:settings.music,effects:settings.effects});
@@ -344,7 +354,7 @@ function showSetup(): void {
         </div>
         <div class="players">${settings.players.map((p, i) => `
           <div class="player-row">
-            <button class="avatar" style="background:${p.color}" data-act="color" data-i="${i}" aria-label="Change avatar for player ${i + 1}, currently ${CREW[crewIndex(p.color)].name}">${crewArt(crewIndex(p.color))}</button>
+            <button class="avatar" style="background:${p.color}" data-act="color" ${settings.players.length===PLAYER_COLORS.length?'disabled':''} data-i="${i}" aria-label="Change avatar for player ${i + 1}, currently ${CREW[crewIndex(p.color)].name}">${crewArt(crewIndex(p.color))}</button>
             <label class="sr-only" for="pname${i}">Player ${i + 1} name</label>
             <input id="pname${i}" data-act="name" data-i="${i}" maxlength="12" placeholder="Player ${i + 1}" value="${esc(p.name)}" autocomplete="off">
           </div>`).join('')}
@@ -387,18 +397,11 @@ function showSetup(): void {
       case 'color': {
         const taken = settings.players.map((p) => p.color);
         const start = PLAYER_COLORS.indexOf(settings.players[i].color);
-        if (taken.length === PLAYER_COLORS.length) {
-          const next = PLAYER_COLORS[(start + 1) % PLAYER_COLORS.length];
-          const other = settings.players.find((player) => player.color === next)!;
-          other.color = settings.players[i].color;
-          settings.players[i].color = next;
-        } else {
-          for (let offset = 1; offset < PLAYER_COLORS.length; offset++) {
-            const color = PLAYER_COLORS[(start + offset) % PLAYER_COLORS.length];
-            if (taken.includes(color)) continue;
-            settings.players[i].color = color;
-            break;
-          }
+        for (let offset = 1; offset < PLAYER_COLORS.length; offset++) {
+          const color = PLAYER_COLORS[(start + offset) % PLAYER_COLORS.length];
+          if (taken.includes(color)) continue;
+          settings.players[i].color = color;
+          break;
         }
         break;
       }

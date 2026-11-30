@@ -1,6 +1,6 @@
 import './lobby.css';
 import { showFinale } from './finale';
-import { SCHOOL_LABEL, selectedBands } from '../rules/school';
+import { SCHOOL_LABEL, selectedBands, promptKey } from '../rules/school';
 import type BoardScene from '../scenes/BoardScene';
 import type { GameEvent, GameState } from '../rules/game';
 import { POWER_LABEL } from '../rules/config';
@@ -25,10 +25,36 @@ export function openOnline(o:Options){
   let token=code?localStorage.getItem('ship.room.'+code)||'':'';
   let room:Room|null=null, running=true, pending=false, error='', offset=0;
   let interval=0;
+  let recent:string[]=[];
+  try {
+    const saved=JSON.parse(localStorage.getItem('ship.room.questions')||'[]');
+    if(Array.isArray(saved))recent=saved.filter(x=>typeof x==='string').slice(-100);
+  } catch { /* Empty history on first use or after storage cleanup. */ }
+  function remember(prompt:string){
+    const key=promptKey(prompt);
+    recent=[...recent.filter(id=>id!==key),key].slice(-100);
+    try {localStorage.setItem('ship.room.questions',JSON.stringify(recent));} catch {}
+  }
+  async function availableAvatars(){
+    const codeField=layer.querySelector<HTMLInputElement>('input[name=code]');
+    const select=layer.querySelector<HTMLSelectElement>('select[name=color]');
+    if(!codeField||!select)return;
+    const id=codeField.value.trim().toUpperCase();
+    for(const option of select.options)option.disabled=false;
+    if(!/^[A-F0-9]{8}$/.test(id))return;
+    try{
+      const r=await fetch('/api/rooms/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'avatars'})});
+      if(!r.ok)return;
+      const {taken}=await r.json();
+      if(!select.isConnected||codeField.value.trim().toUpperCase()!==id||!Array.isArray(taken))return;
+      for(const option of select.options)option.disabled=taken.includes(option.value);
+      if(select.selectedOptions[0]?.disabled)select.value=Array.from(select.options).find(o=>!o.disabled)?.value||'';
+    }catch { /* Joining still checks the reservation on the server. */ }
+  }
   function leave(){
     window.ResultBanner?.setVisible(false);
     running=false;clearInterval(interval);
-    history.replaceState({},'',location.pathname);layer.onclick=null;layer.onsubmit=null;o.exit();
+    history.replaceState({},'',location.pathname);layer.onclick=null;layer.onsubmit=null;layer.oninput=null;o.exit();
   }
   async function send(action:string,extra:Record<string,unknown>={}){
     if(pending||!running)return;
@@ -56,9 +82,10 @@ export function openOnline(o:Options){
               await o.dice(roll.value, roll.playerId===room.seat?'You':room.game.players[roll.playerId].name);
             }
             if(room.events.some(e=>e.type==='move'||e.type==='lavaHit'))layer.innerHTML='';
-            await board.play(room.events);
+            await board.play(room.events,true);
           }
-          board.setup(room.game);
+          board.setup(room.game,Boolean(before?.game && board.overview));
+          if(room.game.pending)remember(room.game.pending.question.prompt);
 
         }
         draw();
@@ -66,6 +93,7 @@ export function openOnline(o:Options){
       updateClock();
     }catch(e){
       error=controller.signal.aborted?'The lobby server took too long. Please try again.':e instanceof Error?e.message:'Connection interrupted.';
+      if(action==='join')void availableAvatars();
       const status=layer.querySelector('[data-status]');if(status)status.textContent=error;
     }finally{clearTimeout(timeout);pending=false;if(submit)submit.disabled=false;}
   }
@@ -85,6 +113,7 @@ export function openOnline(o:Options){
       <label>Avatar <select name="color">${CREW.map(m=>`<option value="${m.color}" ${m.color===draftColor?'selected':''}>${m.name}</option>`).join('')}</select></label>
       ${joining?`<label>Room code <input name="code" maxlength="8" required autocomplete="off" autocapitalize="characters" placeholder="Code from the host" value="${esc(code)}"></label>`:''}
       <button class="btn-primary" type="submit">${joining?'Join lobby':'Create lobby'}</button></form>${status()}<button data-online="leave" class="btn-secondary">Back</button></section>`;
+      if(joining)void availableAvatars();
       return;
     }
     const me=room.seat,g=room.game;
@@ -106,7 +135,7 @@ export function openOnline(o:Options){
     const feedback=answerEvent?.type==='answer'
       ? (answerEvent.playerId===me?'You':g.players[answerEvent.playerId].name)+(answerEvent.correct?' answered correctly.':' missed the question.')+' Answer: '+answerEvent.answer
       : room.feedback;
-    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${mine?'Your turn':esc(p.name)+'’s turn'}</strong> · ${p.points} pts <button data-online="view">Map</button></div>
+    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${mine?'Your turn':esc(p.name)+'’s turn'}</strong> · ${p.points} pts <button data-online="view" aria-pressed="${board.overview}">${board.overview?'Follow player':'Whole island'}</button></div>
     <section class="net-panel">${feedback?`<p role="status">${esc(feedback)}</p>`:''}
     ${q?`<small>${q.band?SCHOOL_LABEL[q.band]:'Math'}</small><h2>${esc(q.prompt)}</h2><span data-seconds></span>${q.choices?q.choices.map((v,i)=>`<button data-online="answer" data-value="${i}" ${mine?'':'disabled'}>${esc(v)}</button>`).join(''):mine?'<form data-answer><label>Your answer<input name="response" required placeholder="Type your answer"></label><button>Check answer</button></form>':''}`:
     mine?`${p.powers.map(power=>`<button data-online="power" data-value="${power}">${POWER_LABEL[power]}</button>`).join('')}
@@ -116,11 +145,12 @@ export function openOnline(o:Options){
     <label><input type="checkbox" data-sound="music" ${sound.music?'checked':''}> Music</label>
     <label><input type="checkbox" data-sound="effects" ${sound.effects?'checked':''}> Sound effects</label>${volumeControls()}</details>${status()}</section>`;
   }
+  layer.oninput=e=>{if((e.target as HTMLInputElement).name==='code')void availableAvatars();};
   layer.onchange=e=>{const t=e.target as HTMLInputElement;if(t.dataset.sound==='music'||t.dataset.sound==='effects'){sound[t.dataset.sound]=t.checked;syncMusic();}};
   layer.onsubmit=e=>{
     e.preventDefault();const form=e.target as HTMLFormElement;const data=new FormData(form);unlockAudio();
     if(form.hasAttribute('data-answer'))void send('answer',{value:String(data.get('response'))});
-    else{code=joining?String(data.get('code')||'').trim().toUpperCase():'';if(joining&&!code){const msg=layer.querySelector('[data-status]');if(msg)msg.textContent='Enter the code from your host.';return;}token=localStorage.getItem('ship.room.'+code)||'';void send(code?'join':'create',{...o.settings,name:data.get('name'),color:data.get('color')});}
+    else{code=joining?String(data.get('code')||'').trim().toUpperCase():'';if(joining&&!code){const msg=layer.querySelector('[data-status]');if(msg)msg.textContent='Enter the code from your host.';return;}token=localStorage.getItem('ship.room.'+code)||'';void send(code?'join':'create',{...o.settings,recent,name:data.get('name'),color:data.get('color')});}
   };
   layer.onclick=async e=>{
     const btn=(e.target as Element).closest<HTMLElement>('[data-online]');if(!btn)return;
@@ -135,7 +165,10 @@ export function openOnline(o:Options){
       joining=action==='join-mode';error='';draw();return;
     }
     if(action==='leave')return leave();
-    if(action==='view')return board.toggleView();
+    if(action==='view'){
+      board.toggleView();btn.textContent=board.overview?'Follow player':'Whole island';
+      btn.setAttribute('aria-pressed',String(board.overview));return;
+    }
     if(action==='share'){
       const text=location.hostname==='shipahead.ashmaz.app'
         ? 'Open Ship Ahead → Play Online → Join and enter '+code
