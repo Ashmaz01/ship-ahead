@@ -1,4 +1,4 @@
-import {selectedBands} from '../src/rules/school';
+import {selectedBands,questionDeck,promptKey} from '../src/rules/school';
 import { createGame, roll, answer, expireMatch, endTurn, usePower, standings } from '../src/rules/game';
 import { createRng } from '../src/rules/rng';
 import { DIFFICULTY } from '../src/rules/config';
@@ -19,13 +19,13 @@ function options(data){
     difficulty:['easy','medium','hard'].includes(data.difficulty)?data.difficulty:'easy',
     subjects:['math'], schoolLevels:selectedBands(data.schoolLevels ?? data.schoolLevel),
     qtypes:choices(data.qtypes,['mcq','fill','pattern','word']),
-    timer:data.timer===true,matchMinutes:[0,5,10,15].includes(data.matchMinutes)?data.matchMinutes:10,
+    chooseTimer:data.chooseTimer===true,timer:data.timer===true,matchMinutes:[0,5,10,15].includes(data.matchMinutes)?data.matchMinutes:10,
     weather:['auto','clear','dusk','rain','thunder'].includes(data.weather)?data.weather:'auto',
   };
 }
 function member(data){
   if(typeof data.name!=='string'||!data.name.trim()||!palette.includes(data.color))fail('Choose a crew member and enter your name.');
-  return {name:data.name.trim().slice(0,18),color:data.color,token:crypto.randomUUID()};
+  return {name:data.name.trim().slice(0,18),color:data.color,recent:Array.isArray(data.recent)?data.recent.slice(-100).filter(x=>typeof x==='string' && /^[0-9a-z]{1,7}$/.test(x)):[],token:crypto.randomUUID()};
 }
 function view(room,id,seat,rev){
   const {members,settings,game,deadline,questionEnd,feedback,events}=room;
@@ -70,7 +70,10 @@ function explain(q,correct){
 }
 function take(room,data,now){
   const g=room.game;
-  if(data.action==='roll')room.events=roll(g);
+  if(data.action==='roll'){
+    if(room.settings.chooseTimer)g.setup.timer=data.timed!==false;
+    room.events=roll(g);
+  }
   else if(data.action==='power')room.events=usePower(g,data.power,data.target);
   else if(data.action==='answer'){
     const question=g.pending?.question;
@@ -80,7 +83,7 @@ function take(room,data,now){
   }else fail('Unknown move.');
   if(data.action!=='answer')room.feedback='';
   room.turnStart=now;
-  room.questionEnd=g.phase==='question' && g.setup.timer ? now+DIFFICULTY[g.setup.difficulty].seconds*1000 : 0;
+  room.questionEnd=g.phase==='question' && g.setup.timer && !data.waitForDisplay ? now+DIFFICULTY[g.setup.difficulty].seconds*1000 : 0;
   if(g.phase==='over')room.ended=room.events.some(e=>e.reason==='boarded')?'boarded':'eruption';
 }
 
@@ -102,6 +105,7 @@ export async function roomRequest(request,db){
     const rec=await db.prepare('SELECT body, revision FROM rooms WHERE id=? AND expires>?').bind(id,now).first();
     if(!rec)fail('Room expired or code incorrect.',404);
     const room=JSON.parse(rec.body);
+    if(data.action==='avatars')return json({taken:room.members.map(p=>p.color)});
     if(room.game)Object.assign(room.game,{bank,used:new Set(room.game.used),rng:createRng(crypto.getRandomValues(new Uint32Array(1))[0])});
     let seat=room.members.findIndex(p=>'Bearer '+p.token===request.headers.get('Authorization'));
     let changed=false,token;
@@ -117,9 +121,29 @@ export async function roomRequest(request,db){
       await db.prepare('INSERT INTO presence VALUES (?,?,?) ON CONFLICT(room,seat) DO UPDATE SET seen=excluded.seen').bind(id,seat,now).run();
     }
     if(observe(room,now,presence?.seen||0))changed=true;
-    else if(data.action==='start'){
+    else if(data.action==='ready'){
+      if(!g || g.phase!=='question' || seat!==g.current || rec.revision!==data.rev)fail('The question has changed.',409);
+      if(g.setup.timer && !room.questionEnd){
+        const end=now+DIFFICULTY[g.setup.difficulty].seconds*1000;
+        // Clock-only update: keep the question revision and never extend a running clock.
+        const result=await db.prepare("UPDATE rooms SET body=json_set(body,'$.questionEnd',?) WHERE id=? AND revision=? AND json_extract(body,'$.questionEnd')=0")
+          .bind(end,id,rec.revision).run();
+        if(!result.meta.changes)fail('Room updated. Try again.',409);
+        room.questionEnd=end;
+      }
+    }else if(data.action==='start'){
       if(seat!==0||g||room.members.length<2)fail('Only the host can start with at least two players.');
       room.game=createGame({...room.settings,players:room.members.map(({name,color})=>({name,color}))},bank);
+      const history=new Set(room.members.flatMap(p=>p.recent||[]));
+      if(history.size){
+        for(const band of selectedBands(room.settings.schoolLevels??room.settings.schoolLevel)){
+          for(const type of room.settings.qtypes){
+            for(const q of questionDeck(band,type,room.settings.difficulty)){
+              if(history.has(promptKey(q.prompt)))room.game.used.add(q.prompt);
+            }
+          }
+        }
+      }
       room.deadline=room.settings.matchMinutes?now+room.settings.matchMinutes*60000:0;
       room.turnStart=now;changed=true;
     }else if(!['poll','join'].includes(data.action)){

@@ -5,8 +5,8 @@ import { Rng, pick, randInt, shuffle } from './rng';
 type Op = '+' | '-' | '×' | '÷';
 
 const OPS: Record<Difficulty, Op[]> = {
-  easy: ['+', '-'],
-  medium: ['+', '-', '×'],
+  easy: ['+', '-', '×', '÷'],
+  medium: ['+', '-', '×', '÷'],
   hard: ['+', '-', '×', '÷'],
 };
 
@@ -15,7 +15,7 @@ const MAX: Record<Difficulty, number> = { easy: 20, medium: 100, hard: 1000 };
 /** Returns [a, b, result] for an operation that stays in whole, non-negative numbers. */
 function operands(rng: Rng, op: Op, d: Difficulty): [number, number, number] {
   const max = MAX[d];
-  const table = d === 'hard' ? 12 : 10;
+  const table = d === 'hard' ? 12 : d === 'easy' ? 5 : 10;
   switch (op) {
     case '+': {
       const a = randInt(rng, 1, Math.floor(max / 2));

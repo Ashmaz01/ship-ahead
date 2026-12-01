@@ -46,6 +46,14 @@ describe('board', () => {
 });
 
 describe('turns and answers', () => {
+  it('draws different questions when both players land on the same pillar',()=>{
+    const s=game({difficulty:'hard',schoolLevels:['form45']});
+    landOn(s,1);
+    const first=s.pending!.question.prompt;
+    right(s);
+    landOn(s,1);
+    expect(s.pending!.question.prompt).not.toBe(first);
+  });
   it('moves by the roll and asks a question', () => {
     const s = game();
     const ev = roll(s, 4);

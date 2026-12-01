@@ -19,7 +19,7 @@ import {
   GameEvent, GameState, answer, createGame, currentPlayer, expireMatch, standings, roll, usePower,
 } from './rules/game';
 import type { Question } from './rules/questions';
-import { avatar, diceIcon, esc, pauseIcon, powerIcon, typeIcon } from './ui/html';
+import { zoomButtons, avatar, diceIcon, esc, pauseIcon, powerIcon, typeIcon } from './ui/html';
 
 // ---------- settings ----------
 
@@ -30,6 +30,7 @@ interface Settings {
   schoolLevels: Band[];
   qtypes: QuestionType[];
   timer: boolean;
+  chooseTimer?: boolean;
   matchMinutes:number;
   weather:'auto'|'clear'|'dusk'|'rain'|'thunder';
   music:boolean;
@@ -66,6 +67,16 @@ const defaults = (): Settings => ({
 
 let settings: Settings = { ...defaults(), ...(store<Settings>(STORE) ?? {}) };
 
+const reserved = new Set<string>();
+const invalidCrew = settings.players.filter(player => {
+  if (!PLAYER_COLORS.includes(player.color) || reserved.has(player.color)) return true;
+  reserved.add(player.color);
+  return false;
+});
+for (const player of invalidCrew) {
+  const free = PLAYER_COLORS.find(color => !reserved.has(color));
+  if (free) { player.color = free; reserved.add(free); }
+}
 settings.subjects=['math'];
 settings.schoolLevels=selectedBands(store<Settings>(STORE)?.schoolLevels ?? settings.schoolLevel);
 Object.assign(sound,{music:settings.music,effects:settings.effects});
@@ -77,15 +88,61 @@ const hud = document.getElementById('hud')!;
 const layer = document.getElementById('layer')!;
 const live = document.getElementById('live')!;
 
+let fullHeight = 0;
+let lastWidth = 0;
+let editing = false;
+let raised: HTMLElement | null = null;
+const editable = 'input:not([readonly]):is([type=text], [type=number], [type=email], [type=search], :not([type])), textarea';
+
 function fit(): void {
-  const k = Math.min(window.innerWidth / VIEW.w, window.innerHeight / VIEW.h);
-  stage.style.transform = `translate(-50%, -50%) scale(${k})`;
+  const viewport = window.visualViewport;
+  const width = viewport?.width ?? document.documentElement.clientWidth;
+  const height = viewport?.height ?? document.documentElement.clientHeight;
+  if (!width || !height) return;
+  const field = document.activeElement instanceof HTMLElement && document.activeElement.matches(editable)
+    ? document.activeElement : null;
+  const nativePixels = (window as Window & {shipKeyboardPixels?:number}).shipKeyboardPixels ?? 0;
+  // Older WebViews resize the viewport. Keep the pre-keyboard size until it expands again.
+  if (!fullHeight || width !== lastWidth || (!field && !editing) || height >= fullHeight) fullHeight = height;
+  lastWidth = width;
+  const keyboardResized = fullHeight - height > 64;
+  editing = Boolean(field) || keyboardResized || nativePixels > 0;
+  const scale = Math.min(width / VIEW.w, fullHeight / VIEW.h);
+  const x = (viewport?.offsetLeft ?? 0) + (width - VIEW.w * scale) / 2;
+  const y = (viewport?.offsetTop ?? 0) + (fullHeight - VIEW.h * scale) / 2;
+  stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  const visible = Math.min(height, document.documentElement.clientHeight - nativePixels / window.devicePixelRatio);
+  const covered = Math.max(0,(fullHeight + VIEW.h * scale) / 2 - visible);
+  const lifted = field && covered > 0 && (keyboardResized || nativePixels)
+    ? field.closest<HTMLElement>('.sheet, .net-panel') ?? field : null;
+  if (raised && raised !== lifted) raised.removeAttribute('data-keyboard-panel');
+  raised = lifted;
+  if (!lifted || !field) return;
+  lifted.dataset.keyboardPanel = lifted === field ? 'field' : 'question';
+  stage.style.setProperty('--keyboard-inset', `${covered / scale}px`);
+  if (lifted === field) {
+    lifted.style.setProperty('--field-lift','0px');
+    const overflow = field.getBoundingClientRect().bottom - ((viewport?.offsetTop ?? 0) + visible) + 12;
+    lifted.style.setProperty('--field-lift', `${Math.max(0,overflow) / scale}px`);
+  } else {
+    const container = field.closest<HTMLElement>('.q-body, .net-panel');
+    if (container) {
+      const overflow = field.getBoundingClientRect().bottom + 8 - container.getBoundingClientRect().bottom;
+      if (overflow > 0) container.scrollTop += overflow / scale;
+    }
+  }
 }
+window.addEventListener('shipkeyboard', fit);
+document.addEventListener('focusin', fit);
+document.addEventListener('focusout', () => requestAnimationFrame(fit));
 window.addEventListener('resize', fit);
+window.addEventListener('pageshow', fit);
+window.visualViewport?.addEventListener('resize', fit);
+window.visualViewport?.addEventListener('scroll', fit);
 fit();
 
 const announce = (msg: string) => { live.textContent = msg; };
-const focusFirst = (sel = '[data-autofocus], button') => (layer.querySelector(sel) as HTMLElement | null)?.focus();
+const focusFirst = (sel = '[data-autofocus], button') => (layer.querySelector(sel) as HTMLElement | null)?.focus({preventScroll:true});
 
 let board: BoardScene;
 let state: GameState | null = null;
@@ -208,14 +265,14 @@ function online(){
   if (location.protocol === 'file:') {
     layer.innerHTML = `<section class="screen setup"><h1>Play online</h1>
       <p>Online rooms need an internet connection.</p>
-      <a class="btn-primary" href="https://ship-ahead-volcano-isle.expertmagpie5.chatgpt.site/?room=">Open online lobby</a>
+      <p>Open Play Online in the installed Android app to host or join a room.</p>
       <button class="btn-secondary">Back to setup</button></section>`;
     layer.onclick = null;
     layer.querySelector('button')!.onclick = showSetup;
     hud.hidden = true;
     return;
   }
-  openOnline({board,layer,hud,settings,dice:showDice,exit:showHome,conditions:room=>{
+  const enterLobby = () => openOnline({board,layer,hud,settings,dice:showDice,exit:showHome,conditions:room=>{
     if (!room.game || room.game.phase==='over') { clearMatch(); return; }
     state=room.game;
     const remaining=room.deadline-room.serverNow;
@@ -226,6 +283,12 @@ function online(){
     paintConditions(performance.now());
     settings=local;
   }});
+  const resume = new URLSearchParams(location.search).get('room');
+  if (resume && localStorage.getItem('ship.room.' + resume.toUpperCase())) enterLobby();
+  else showIntro(1, () => {
+    layer.innerHTML = '<section class="screen setup"><h1>How to play online</h1><p>Reach the ferry before the volcano erupts. Create a room and share its code, or join a friend’s room.</p><p>Watch the name at the top. When it is your turn, roll the dice and answer the question on your pillar. While a friend plays, follow their avatar across the island.</p><button class="btn-primary">Enter lobby</button></section>';
+    layer.querySelector('button')!.onclick = enterLobby;
+  });
 }
 function showHome(): void {
   hud.hidden = true;
@@ -277,10 +340,9 @@ function showSetup(): void {
       </section>
       </div><div class="setup-page" ${setupTab==='Game'?'':'hidden'}><label class="env-row">Eruption clock <select data-env="minutes">${[0,5,10,15].map(n=>`<option value="${n}" ${settings.matchMinutes===n?'selected':''}>${n?n+' min':'Off'}</option>`).join('')}</select></label>
       ${environmentOptions()}
-      <label class="toggle-row">
-        <span><strong>Question timer</strong><small>${d.seconds} seconds per question on ${settings.difficulty}</small></span>
-        <span class="switch"><input type="checkbox" data-act="timer" ${settings.timer ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></span>
-      </label>
+      <label class="env-row">Question timer<select data-clock-mode>
+        ${['off','on','choose'].map(mode=>`<option value="${mode}" ${mode===(settings.chooseTimer?'choose':settings.timer?'on':'off')?'selected':''}>${mode==='choose'?'Choose each turn':mode==='on'?d.seconds+'s per question':'Off'}</option>`).join('')}
+      </select></label>
       </div><div class="setup-page" ${setupTab==='Players'?'':'hidden'}><section>
         <div style="display:flex;align-items:center;justify-content:space-between">
           <h2>Players</h2>
@@ -292,7 +354,7 @@ function showSetup(): void {
         </div>
         <div class="players">${settings.players.map((p, i) => `
           <div class="player-row">
-            <button class="avatar" style="background:${p.color}" data-act="color" data-i="${i}" aria-label="Change avatar for player ${i + 1}, currently ${CREW[crewIndex(p.color)].name}">${crewArt(crewIndex(p.color))}</button>
+            <button class="avatar" style="background:${p.color}" data-act="color" ${settings.players.length===PLAYER_COLORS.length?'disabled':''} data-i="${i}" aria-label="Change avatar for player ${i + 1}, currently ${CREW[crewIndex(p.color)].name}">${crewArt(crewIndex(p.color))}</button>
             <label class="sr-only" for="pname${i}">Player ${i + 1} name</label>
             <input id="pname${i}" data-act="name" data-i="${i}" maxlength="12" placeholder="Player ${i + 1}" value="${esc(p.name)}" autocomplete="off">
           </div>`).join('')}
@@ -335,18 +397,11 @@ function showSetup(): void {
       case 'color': {
         const taken = settings.players.map((p) => p.color);
         const start = PLAYER_COLORS.indexOf(settings.players[i].color);
-        if (taken.length === PLAYER_COLORS.length) {
-          const next = PLAYER_COLORS[(start + 1) % PLAYER_COLORS.length];
-          const other = settings.players.find((player) => player.color === next)!;
-          other.color = settings.players[i].color;
-          settings.players[i].color = next;
-        } else {
-          for (let offset = 1; offset < PLAYER_COLORS.length; offset++) {
-            const color = PLAYER_COLORS[(start + offset) % PLAYER_COLORS.length];
-            if (taken.includes(color)) continue;
-            settings.players[i].color = color;
-            break;
-          }
+        for (let offset = 1; offset < PLAYER_COLORS.length; offset++) {
+          const color = PLAYER_COLORS[(start + offset) % PLAYER_COLORS.length];
+          if (taken.includes(color)) continue;
+          settings.players[i].color = color;
+          break;
         }
         break;
       }
@@ -356,7 +411,7 @@ function showSetup(): void {
     save();
     const focusKey = `[data-act="${el.dataset.act}"]${v ? `[data-v="${v}"]` : ''}${el.dataset.i ? `[data-i="${i}"]` : ''}`;
     showSetup();
-    (layer.querySelector(focusKey) as HTMLElement | null)?.focus();
+    (layer.querySelector(focusKey) as HTMLElement | null)?.focus({preventScroll:true});
   };
   layer.oninput = (e) => {
     const el = e.target as HTMLInputElement;
@@ -367,7 +422,7 @@ function showSetup(): void {
   };
   layer.onchange = (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.dataset.act === 'timer') { settings.timer = el.checked; save(); }
+    if (el.hasAttribute('data-clock-mode')) { settings.chooseTimer=el.value==='choose';settings.timer=el.value!=='off';save(); }
   };
 }
 
@@ -417,7 +472,7 @@ function renderHud(): void {
       </div>
     </div>
     <div class="map-label"><strong>Volcano Isle</strong><small>${s.lavaFront ? `Lava covers ${s.lavaFront} pillars` : 'Lava starts moving in round ' + (RULES.lavaGraceRounds + 2)}</small></div>
-    <button class="view-toggle" data-act="view">${board.overview ? "Follow player" : "Whole island"}</button><div class="ships-label"><span>✦ Power</span><span>⚓ Harbour</span></div>
+    <div class="view-toggle">${zoomButtons(board.zoomLevel)}</div><div class="ships-label"><span>✦ Power</span><span>⚓ Harbour</span></div>
     <div class="panel">
       <div class="powers">
         ${[0, 1].map((k) => {
@@ -427,6 +482,7 @@ function renderHud(): void {
           return `<button class="power" data-act="power" data-v="${pw}" ${blocked ? 'disabled' : ''}>${powerIcon(pw)}<span><b>${POWER_LABEL[pw]}</b><small>${pw === 'shield' && p.shield ? 'Already on' : 'Use before rolling'}</small></span></button>`;
         }).join('')}
       </div>
+      ${s.setup.chooseTimer && canAct?'<label><input type="checkbox" data-turn-clock checked> Time this question</label>':''}
       <button class="btn-primary" data-act="roll" ${canAct ? '' : 'disabled'}>${diceIcon} Roll dice</button>
       <div class="others">${others.map((o) => `
         <div class="other ${o.skipTurns ? 'skip' : ''}" title="${esc(o.name)}: ${o.points} points${o.skipTurns ? ', misses next turn' : ''}">
@@ -437,13 +493,18 @@ function renderHud(): void {
 }
 
 hud.addEventListener('click', async (e) => {
+  const zoom=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-zoom]');
+  if(zoom){board.zoomLevel=Number(zoom.dataset.zoom);zoom.parentElement!.outerHTML=zoomButtons(board.zoomLevel);return;}
   const el = (e.target as HTMLElement).closest('[data-act]') as HTMLButtonElement | null;
   if (!el || el.disabled || !state) return;
   const act = el.dataset.act;
-  if (act === 'view') { board.toggleView(); renderHud(); return; }
+
   if (act === 'pause' && !busy) return showPause();
   if (busy || state.phase !== 'turn') return;
-  if (act === 'roll') return doRoll();
+  if (act === 'roll') {
+    if(state.setup.chooseTimer)state.setup.timer=hud.querySelector<HTMLInputElement>('[data-turn-clock]')?.checked??true;
+    return doRoll();
+  }
   if (act === 'power') {
     const power = el.dataset.v as PowerKind;
     if (power === 'pushback') return pickPushTarget();
@@ -487,7 +548,7 @@ function diceFace(n: number): string {
   return Array.from({ length: 9 }, (_, i) => `<i class="${on[n].includes(i) ? 'on' : ''}"></i>`).join('');
 }
 
-async function showDice(value: number): Promise<void> {
+async function showDice(value: number, actor = 'You'): Promise<void> {
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!reduced)cue('roll');
   const faces = ['rotateY(0deg)', 'rotateY(90deg)', 'rotateX(90deg)', 'rotateX(-90deg)', 'rotateY(-90deg)', 'rotateY(180deg)'];
@@ -516,7 +577,7 @@ async function showDice(value: number): Promise<void> {
     await Promise.all([toss.finished, spin.finished]);
   }
   cue('land');
-  layer.querySelector('.dice-wrap p')!.textContent = `You rolled ${value}`;
+  layer.querySelector('.dice-wrap p')!.textContent = `${actor} rolled ${value}`;
   await new Promise(resolve => setTimeout(resolve, 540));
 }
 
@@ -566,7 +627,7 @@ function showQuestion(): void {
           <h2 class="q-prompt" id="qprompt">${promptHtml(q)}</h2>
           ${q.choices
             ? `<div class="choices">${q.choices.map((ch, i) => `<button class="choice" data-act="choose" data-i="${i}"><span class="letter" aria-hidden="true">${'ABCD'[i]}</span><b>${esc(ch)}</b></button>`).join('')}</div>`
-            : `<form class="typed" data-act="typed"><label class="sr-only" for="ans">Your answer</label><input id="ans" ${numeric ? 'inputmode="numeric" pattern="-?[0-9]*"' : ''} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type your answer" data-autofocus><button class="btn-primary" type="submit">Check answer</button></form>`}
+            : `<form class="typed" data-act="typed"><label class="sr-only" for="ans">Your answer</label><input id="ans" ${numeric ? 'inputmode="decimal"' : ''} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type your answer" data-autofocus><button class="btn-primary" type="submit">Check answer</button></form>`}
           <div class="stakes"><div><b>Right:</b>&nbsp;${st.win}</div><div><b>Wrong:</b>&nbsp;${st.lose}</div></div>
         </div>
       </div>
@@ -689,7 +750,7 @@ function showHandoff(events: GameEvent[], first = false): void {
       }
       board.focusPlayer(next.id);
       renderHud();
-      (hud.querySelector('.btn-primary') as HTMLElement | null)?.focus();
+      (hud.querySelector('.btn-primary') as HTMLElement | null)?.focus({preventScroll:true});
     }
   };
   focusFirst();
