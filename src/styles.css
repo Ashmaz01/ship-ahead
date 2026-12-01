@@ -342,3 +342,7 @@ input[data-keyboard-panel="field"] {
   z-index: 5;
   transform: translateY(calc(-1 * var(--field-lift)));
 }
+.map-zoom {display:flex;gap:2px;align-items:center;}
+.map-zoom button {min-width:36px;min-height:44px;padding:4px;color:white;background:#263b4b;border:0;border-radius:8px;font-weight:bold;}
+.map-zoom button[aria-pressed=true] {background:#ffc23d;color:#26212b;}
+.view-toggle {padding:0;}.net-top .map-zoom {margin-left:auto;}

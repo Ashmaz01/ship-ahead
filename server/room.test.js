@@ -63,3 +63,19 @@ it('shares host settings and starts the clock once after the active seat display
     expect((await call(host.id,guest.token,{action:'poll'})).game.current).toBe(1);
   } finally { vi.useRealTimers();sql.close(); }
 });
+
+it('allows the current player to disable only their own question clock in choose mode',async()=>{
+  const {sql,call}=roomHarness();
+  try{
+    const host=await call('','',{name:'H',color:'#2DD4BF',qtypes:['fill'],timer:true,chooseTimer:true});
+    const guest=await call(host.id,'',{action:'join',name:'G',color:'#60A5FA'});
+    const start=await call(host.id,host.token,{action:'start',rev:guest.rev});
+    const q=await call(host.id,host.token,{action:'roll',rev:start.rev,timed:false});
+    expect(q.game.setup.timer).toBe(false);
+    expect(q.questionEnd).toBe(0);
+    expect(q.game.pending.question.type).toBe('fill');
+    const next=await call(host.id,host.token,{action:'answer',rev:q.rev,value:'wrong'});
+    const timed=await call(host.id,guest.token,{action:'roll',rev:next.rev,timed:true});
+    expect(timed.questionEnd).toBeGreaterThan(0);
+  }finally{sql.close();}
+});

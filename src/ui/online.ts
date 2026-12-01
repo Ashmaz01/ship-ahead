@@ -3,16 +3,16 @@ import { showFinale } from './finale';
 import { LEVELS, SCHOOL_LABEL, selectedBands, promptKey } from '../rules/school';
 import type BoardScene from '../scenes/BoardScene';
 import type { GameEvent, GameState } from '../rules/game';
-import { DIFFICULTY, POWER_LABEL, type Difficulty } from '../rules/config';
+import { DIFFICULTY, TYPE_LABEL, type QuestionType, POWER_LABEL, type Difficulty } from '../rules/config';
 import { CREW } from './crew';
-import { avatar, esc } from './html';
+import { zoomButtons, avatar, esc } from './html';
 import { unlockAudio, syncMusic, sound, volumeControls } from '../sound';
 
 interface Room {
   id:string; seat:number; rev:number; token?:string;
   members:Array<{name:string;color:string}>;
   game:GameState|null; events:GameEvent[]; ranks:Array<{id:number;rank:number}>;
-  settings:{schoolLevel?:string;schoolLevels?:string[];weather:string;matchMinutes:number;timer:boolean;difficulty:Difficulty}; deadline:number;questionEnd:number;serverNow:number;feedback:string;ended:string;
+  settings:{schoolLevel?:string;schoolLevels?:string[];weather:string;matchMinutes:number;timer:boolean;chooseTimer?:boolean;qtypes:QuestionType[];difficulty:Difficulty}; deadline:number;questionEnd:number;serverNow:number;feedback:string;ended:string;
 }
 interface Options {
   board:BoardScene; layer:HTMLElement; hud:HTMLElement; settings:Room['settings']; exit:()=>void;
@@ -29,7 +29,7 @@ export function openOnline(o:Options){
   let paintedRevision=-1, clockRequest=false;
   async function startVisibleClock(){
     const current=room;
-    if(!running || clockRequest || document.hidden || !current?.settings.timer || current.questionEnd ||
+    if(!running || clockRequest || document.hidden || !current?.game?.setup.timer || current.questionEnd ||
         current.rev!==paintedRevision || current.game?.phase!=='question' || current.seat!==current.game.current)return;
     clockRequest=true;
     const controller=new AbortController();
@@ -50,7 +50,8 @@ export function openOnline(o:Options){
     host.schoolLevels=LEVELS.filter(level=>form.getAll('level').includes(level));
     host.difficulty=String(form.get('difficulty')) as Difficulty;
     host.matchMinutes=Number(form.get('minutes'));
-    host.timer=form.has('timer');
+    host.qtypes=(Object.keys(TYPE_LABEL) as QuestionType[]).filter(t=>form.getAll('format').includes(t));
+    host.chooseTimer=form.get('timer')==='choose';host.timer=form.get('timer')!=='off';
   }
   let recent:string[]=[];
   try {
@@ -109,9 +110,9 @@ export function openOnline(o:Options){
               await o.dice(roll.value, roll.playerId===room.seat?'You':room.game.players[roll.playerId].name);
             }
             if(room.events.some(e=>e.type==='move'||e.type==='lavaHit'))layer.innerHTML='';
-            await board.play(room.events,true);
+            await board.play(room.events);
           }
-          board.setup(room.game,Boolean(before?.game && board.overview));
+          board.setup(room.game,before?.game ? board.zoomLevel : 3);
           if(room.game.pending)remember(room.game.pending.question.prompt);
 
         }
@@ -150,7 +151,8 @@ export function openOnline(o:Options){
       <fieldset><legend>School levels</legend><div class="level-grid">${LEVELS.map(level=>`<label><input type="checkbox" name="level" value="${level}" ${host.schoolLevels.includes(level)?'checked':''}>${SCHOOL_LABEL[level]}</label>`).join('')}</div></fieldset>
       <div class="room-settings"><label>Difficulty<select name="difficulty">${Object.keys(DIFFICULTY).map(d=>`<option value="${d}" ${d===host.difficulty?'selected':''}>${d[0].toUpperCase()+d.slice(1)}</option>`).join('')}</select></label>
       <label>Match timer<select name="minutes">${[0,5,10,15].map(n=>`<option value="${n}" ${n===host.matchMinutes?'selected':''}>${n?n+' min':'Off'}</option>`).join('')}</select></label></div>
-      <label class="timer-check"><input name="timer" type="checkbox" ${host.timer?'checked':''}>Question timer</label>`}
+      <fieldset><legend>Question formats</legend><div class="level-grid">${(Object.keys(TYPE_LABEL) as QuestionType[]).map(t=>`<label><input type="checkbox" name="format" value="${t}" ${host.qtypes.includes(t)?'checked':''}>${TYPE_LABEL[t]}</label>`).join('')}</div></fieldset>
+      <label>Question timer<select name="timer">${['off','on','choose'].map(mode=>`<option value="${mode}" ${mode===(host.chooseTimer?'choose':host.timer?'on':'off')?'selected':''}>${mode==='choose'?'Choose each turn':mode==='on'?'On for everyone':'Off'}</option>`).join('')}</select></label>`}
       <button class="btn-primary" type="submit">${joining?'Join lobby':'Create lobby'}</button></form>${status()}<button data-online="leave" class="btn-secondary">Back</button></section>`;
       if(joining)void availableAvatars();
       return;
@@ -158,7 +160,7 @@ export function openOnline(o:Options){
     const me=room.seat,g=room.game;
     if(!g){
       const invite=location.hostname==='shipahead.ashmaz.app'?code:location.origin+location.pathname+'?room='+code;
-      layer.innerHTML=`<section class="screen setup room-lobby"><h1>Ferry crew</h1><h2>Room ${esc(code)}</h2><p>Math · ${selectedBands(room.settings.schoolLevels??room.settings.schoolLevel).map(b=>SCHOOL_LABEL[b]).join(' + ')} · ${esc(room.settings.difficulty)} · ${room.settings.matchMinutes?room.settings.matchMinutes+' min match':'No match timer'} · ${room.settings.timer?DIFFICULTY[room.settings.difficulty].seconds+'s per question':'No question timer'}</p>
+      layer.innerHTML=`<section class="screen setup room-lobby"><h1>Ferry crew</h1><h2>Room ${esc(code)}</h2><p>Math · ${selectedBands(room.settings.schoolLevels??room.settings.schoolLevel).map(b=>SCHOOL_LABEL[b]).join(' + ')} · ${esc(room.settings.difficulty)} · ${room.settings.matchMinutes?room.settings.matchMinutes+' min match':'No match timer'} · ${room.settings.chooseTimer?'Timer chosen each turn':room.settings.timer?DIFFICULTY[room.settings.difficulty].seconds+'s per question':'No question timer'} · ${room.settings.qtypes.map(t=>TYPE_LABEL[t]).join(', ')}</p>
       <label>${invite===code?'Room code to share':'Invitation link'} <input readonly value="${esc(invite)}"></label><button class="btn-secondary" data-online="share">Share invite</button>
       <div class="list">${room.members.map((m,i)=>`<div>${avatar(m.color)} ${esc(m.name)}${i===0?' · Host':''}</div>`).join('')}</div>
       ${me===0?`<button class="btn-primary" data-online="start" ${room.members.length<2?'disabled':''}>Start race</button>`:'<p>Waiting for the host to start.</p>'}
@@ -174,11 +176,12 @@ export function openOnline(o:Options){
     const feedback=answerEvent?.type==='answer'
       ? (answerEvent.playerId===me?'You':g.players[answerEvent.playerId].name)+(answerEvent.correct?' answered correctly.':' missed the question.')+' Answer: '+answerEvent.answer
       : room.feedback;
-    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${mine?'Your turn':esc(p.name)+'’s turn'}</strong> · ${p.points} pts <button data-online="view" aria-pressed="${board.overview}">${board.overview?'Follow player':'Whole island'}</button></div>
+    layer.innerHTML=`<div class="net-top">${avatar(p.color)}<strong>${mine?'Your turn':esc(p.name)+'’s turn'}</strong> · ${p.points} pts ${zoomButtons(board.zoomLevel)}</div>
     <section class="net-panel">${feedback?`<p role="status">${esc(feedback)}</p>`:''}
     ${q?`<small>${q.band?SCHOOL_LABEL[q.band]:'Math'}</small><h2>${esc(q.prompt)}</h2><span data-seconds></span>${q.choices?q.choices.map((v,i)=>`<button data-online="answer" data-value="${i}" ${mine?'':'disabled'}>${esc(v)}</button>`).join(''):mine?'<form data-answer><label>Your answer<input name="response" required placeholder="Type your answer"></label><button>Check answer</button></form>':''}`:
     mine?`${p.powers.map(power=>`<button data-online="power" data-value="${power}">${POWER_LABEL[power]}</button>`).join('')}
     ${p.powers.includes('pushback')?`<select aria-label="Push back target" data-target>${g.players.filter(x=>!x.boarded&&x.id!==me).map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>`:''}
+    ${room.settings.chooseTimer?'<label><input type="checkbox" data-turn-clock checked> Time this question</label>':''}
     <button class="btn-primary" data-online="roll">Roll dice</button>`:`<p>Watching ${esc(p.name)}’s turn</p>`}
     <details><summary>Crew &amp; sound</summary><p>${g.players.map(x=>esc(x.name)+' · '+x.points+' pts').join(' / ')}</p>
     <label><input type="checkbox" data-sound="music" ${sound.music?'checked':''}> Music</label>
@@ -191,11 +194,14 @@ export function openOnline(o:Options){
     if(form.hasAttribute('data-answer'))void send('answer',{value:String(data.get('response'))});
     else{if(!joining){
       readHost(data);
+      if(!host.qtypes.length){const status=layer.querySelector('[data-status]');if(status)status.textContent='Select at least one question format.';return;}
       if(!host.schoolLevels.length){const status=layer.querySelector('[data-status]');if(status)status.textContent='Select at least one school level.';return;}
     }
     code=joining?String(data.get('code')||'').trim().toUpperCase():'';if(joining&&!code){const msg=layer.querySelector('[data-status]');if(msg)msg.textContent='Enter the code from your host.';return;}token=localStorage.getItem('ship.room.'+code)||'';void send(code?'join':'create',{...host,recent,name:data.get('name'),color:data.get('color')});}
   };
   layer.onclick=async e=>{
+    const zoom=(e.target as Element).closest<HTMLButtonElement>('[data-zoom]');
+    if(zoom){board.zoomLevel=Number(zoom.dataset.zoom);zoom.parentElement!.outerHTML=zoomButtons(board.zoomLevel);return;}
     const btn=(e.target as Element).closest<HTMLElement>('[data-online]');if(!btn)return;
     const action=btn.dataset.online!;
     if(action==='host'||action==='join-mode'){
@@ -209,10 +215,6 @@ export function openOnline(o:Options){
       joining=action==='join-mode';error='';draw();return;
     }
     if(action==='leave')return leave();
-    if(action==='view'){
-      board.toggleView();btn.textContent=board.overview?'Follow player':'Whole island';
-      btn.setAttribute('aria-pressed',String(board.overview));return;
-    }
     if(action==='share'){
       const text=location.hostname==='shipahead.ashmaz.app'
         ? 'Open Ship Ahead → Play Online → Join and enter '+code
@@ -222,7 +224,7 @@ export function openOnline(o:Options){
       return;
     }
     unlockAudio();
-    void send(action,action==='answer'?{value:Number(btn.dataset.value)}:action==='power'?{power:btn.dataset.value,target:Number(layer.querySelector<HTMLSelectElement>('[data-target]')?.value)}:{});
+    void send(action,action==='roll'?{timed:layer.querySelector<HTMLInputElement>('[data-turn-clock]')?.checked??true}:action==='answer'?{value:Number(btn.dataset.value)}:action==='power'?{power:btn.dataset.value,target:Number(layer.querySelector<HTMLSelectElement>('[data-target]')?.value)}:{});
   };
   draw();
   if(token&&code)void send('poll');

@@ -1,3 +1,4 @@
+import {juniorMath} from './juniorMath';
 import type { Difficulty, QuestionType } from './config';
 import type { Question } from './questions';
 import { generateMath } from './mathgen';
@@ -52,6 +53,7 @@ function advancedQuestion(rng:Rng,type:QuestionType):Question {
 
 export function schoolQuestion(rng:Rng, level:SchoolLevel, type:QuestionType, difficulty:Difficulty):Question {
   const band=level==='random'?pick(rng,LEVELS):level;
+  if(band==='form13')return juniorMath(rng,type,difficulty);
   if(band==='form45' && difficulty==='hard')return advancedQuestion(rng,type);
   if(band==='year13' && type!=='pattern')return {...generateMath(rng,type,difficulty),band};
   const limit={easy:5,medium:9,hard:14}[difficulty];
@@ -62,7 +64,7 @@ export function schoolQuestion(rng:Rng, level:SchoolLevel, type:QuestionType, di
       switch(band){
         case 'year13':return a+b*n;
         case 'year46':return a+b*(n+1)*2;
-        case 'form13':return a*2**n+b;
+
         case 'form45':return a*n*n+b*n+1;
       }
     };
@@ -71,10 +73,6 @@ export function schoolQuestion(rng:Rng, level:SchoolLevel, type:QuestionType, di
     if(type==='mcq'){prompt=`What is 3/4 of ${4*a*b}?`;result=3*a*b;}
     else if(type==='fill'){prompt=`__ minutes = ${a} hours and ${b*3} minutes.`;result=a*60+b*3;}
     else{prompt=`A repair kit costs RM${a*10}. The shop gives a 10% discount. How many ringgit do you pay?`;result=a*9;}
-  }else if(band==='form13'){
-    if(type==='mcq'){prompt=`Solve for x: ${a}x + ${b} = ${a*(b+1)+b}.`;result=b+1;}
-    else if(type==='fill'){prompt=`If x = −${a}, then ${b}x + 3 = __.`;result=3-a*b;}
-    else{prompt=`A ferry travels ${a*b*10} km in ${a} hours. What is its average speed in km/h?`;result=b*10;}
   }else{
     if(type==='mcq'){prompt=`Find the larger root of x² − ${2*a+b}x + ${a*(a+b)} = 0.`;result=a+b;}
     else if(type==='fill'){prompt=`For the quadratic y = (x − ${a})² + ${b}, the minimum value of y is __.`;result=b;}
@@ -148,7 +146,7 @@ export function questionDeck(band:Band,type:QuestionType,d:Difficulty):Question[
   if(!deck){
     const rng=createRng(84127), unique=new Map<string,Question>();
     for(let i=0;i<800;i++){
-      const q=i%2 && !(band==='form45' && d==='hard')?extraQuestion(rng,band,type,d):schoolQuestion(rng,band,type,d);
+      const q=i%2 && band!=='form13' && !(band==='form45' && d==='hard')?extraQuestion(rng,band,type,d):schoolQuestion(rng,band,type,d);
       unique.set(q.prompt,q);
     }
     deck=[...unique.values()];decks.set(key,deck);
@@ -171,7 +169,10 @@ export function drawMath(rng:Rng,bands:Band[],type:QuestionType,d:Difficulty,use
   }
   const count=(q:Question)=>counts.get(family(q.prompt))??0;
   const lowest=Math.min(...pool.map(count));
-  const q=pick(rng,pool.filter(item=>count(item)===lowest));
+  const balanced=pool.filter(item=>count(item)===lowest);
+  const lastFamilies=[...used].slice(-4).map(family);
+  const fresh=balanced.filter(item=>!lastFamilies.includes(family(item.prompt)));
+  const q=pick(rng,fresh.length?fresh:balanced);
   used.add(q.prompt);
   return q;
 }

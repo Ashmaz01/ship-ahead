@@ -17,6 +17,7 @@ export interface GameSetup {
   schoolLevels?: Band[];
   qtypes: QuestionType[];
   timer: boolean;
+  chooseTimer?:boolean;
   seed?: number;
   matchMinutes?: number;
 }

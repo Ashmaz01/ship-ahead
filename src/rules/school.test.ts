@@ -42,3 +42,18 @@ it('rotates four distinct senior hard tasks before revisiting a template',()=>{
     expect(families.size).toBe(4);
   }
 });
+
+it('cycles through different junior problem structures on repeated visits, including with a single format',()=>{
+  for(const diff of ['easy','medium','hard'] as const){
+    for(const type of ['fill','word','mcq','pattern'] as const){
+      const seen=new Set<string>(), families=new Set<string>(),rng=createRng(31);
+      const count=type==='pattern'?4:8;
+      for(let i=0;i<count;i++){
+        const q=drawMath(rng,['form13'],type,diff,seen);
+        families.add(q.prompt.replace(/[-−]?\d+(?:\.\d+)?/g,'#'));
+        if(q.choices)expect(new Set(q.choices).size).toBe(4);
+      }
+      expect(families.size).toBe(count);
+    }
+  }
+});

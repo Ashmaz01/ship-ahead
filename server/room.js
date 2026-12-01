@@ -19,7 +19,7 @@ function options(data){
     difficulty:['easy','medium','hard'].includes(data.difficulty)?data.difficulty:'easy',
     subjects:['math'], schoolLevels:selectedBands(data.schoolLevels ?? data.schoolLevel),
     qtypes:choices(data.qtypes,['mcq','fill','pattern','word']),
-    timer:data.timer===true,matchMinutes:[0,5,10,15].includes(data.matchMinutes)?data.matchMinutes:10,
+    chooseTimer:data.chooseTimer===true,timer:data.timer===true,matchMinutes:[0,5,10,15].includes(data.matchMinutes)?data.matchMinutes:10,
     weather:['auto','clear','dusk','rain','thunder'].includes(data.weather)?data.weather:'auto',
   };
 }
@@ -70,7 +70,10 @@ function explain(q,correct){
 }
 function take(room,data,now){
   const g=room.game;
-  if(data.action==='roll')room.events=roll(g);
+  if(data.action==='roll'){
+    if(room.settings.chooseTimer)g.setup.timer=data.timed!==false;
+    room.events=roll(g);
+  }
   else if(data.action==='power')room.events=usePower(g,data.power,data.target);
   else if(data.action==='answer'){
     const question=g.pending?.question;

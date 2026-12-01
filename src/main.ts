@@ -19,7 +19,7 @@ import {
   GameEvent, GameState, answer, createGame, currentPlayer, expireMatch, standings, roll, usePower,
 } from './rules/game';
 import type { Question } from './rules/questions';
-import { avatar, diceIcon, esc, pauseIcon, powerIcon, typeIcon } from './ui/html';
+import { zoomButtons, avatar, diceIcon, esc, pauseIcon, powerIcon, typeIcon } from './ui/html';
 
 // ---------- settings ----------
 
@@ -30,6 +30,7 @@ interface Settings {
   schoolLevels: Band[];
   qtypes: QuestionType[];
   timer: boolean;
+  chooseTimer?: boolean;
   matchMinutes:number;
   weather:'auto'|'clear'|'dusk'|'rain'|'thunder';
   music:boolean;
@@ -339,10 +340,9 @@ function showSetup(): void {
       </section>
       </div><div class="setup-page" ${setupTab==='Game'?'':'hidden'}><label class="env-row">Eruption clock <select data-env="minutes">${[0,5,10,15].map(n=>`<option value="${n}" ${settings.matchMinutes===n?'selected':''}>${n?n+' min':'Off'}</option>`).join('')}</select></label>
       ${environmentOptions()}
-      <label class="toggle-row">
-        <span><strong>Question timer</strong><small>${d.seconds} seconds per question on ${settings.difficulty}</small></span>
-        <span class="switch"><input type="checkbox" data-act="timer" ${settings.timer ? 'checked' : ''}><span class="track"></span><span class="thumb"></span></span>
-      </label>
+      <label class="env-row">Question timer<select data-clock-mode>
+        ${['off','on','choose'].map(mode=>`<option value="${mode}" ${mode===(settings.chooseTimer?'choose':settings.timer?'on':'off')?'selected':''}>${mode==='choose'?'Choose each turn':mode==='on'?d.seconds+'s per question':'Off'}</option>`).join('')}
+      </select></label>
       </div><div class="setup-page" ${setupTab==='Players'?'':'hidden'}><section>
         <div style="display:flex;align-items:center;justify-content:space-between">
           <h2>Players</h2>
@@ -422,7 +422,7 @@ function showSetup(): void {
   };
   layer.onchange = (e) => {
     const el = e.target as HTMLInputElement;
-    if (el.dataset.act === 'timer') { settings.timer = el.checked; save(); }
+    if (el.hasAttribute('data-clock-mode')) { settings.chooseTimer=el.value==='choose';settings.timer=el.value!=='off';save(); }
   };
 }
 
@@ -472,7 +472,7 @@ function renderHud(): void {
       </div>
     </div>
     <div class="map-label"><strong>Volcano Isle</strong><small>${s.lavaFront ? `Lava covers ${s.lavaFront} pillars` : 'Lava starts moving in round ' + (RULES.lavaGraceRounds + 2)}</small></div>
-    <button class="view-toggle" data-act="view">${board.overview ? "Follow player" : "Whole island"}</button><div class="ships-label"><span>✦ Power</span><span>⚓ Harbour</span></div>
+    <div class="view-toggle">${zoomButtons(board.zoomLevel)}</div><div class="ships-label"><span>✦ Power</span><span>⚓ Harbour</span></div>
     <div class="panel">
       <div class="powers">
         ${[0, 1].map((k) => {
@@ -482,6 +482,7 @@ function renderHud(): void {
           return `<button class="power" data-act="power" data-v="${pw}" ${blocked ? 'disabled' : ''}>${powerIcon(pw)}<span><b>${POWER_LABEL[pw]}</b><small>${pw === 'shield' && p.shield ? 'Already on' : 'Use before rolling'}</small></span></button>`;
         }).join('')}
       </div>
+      ${s.setup.chooseTimer && canAct?'<label><input type="checkbox" data-turn-clock checked> Time this question</label>':''}
       <button class="btn-primary" data-act="roll" ${canAct ? '' : 'disabled'}>${diceIcon} Roll dice</button>
       <div class="others">${others.map((o) => `
         <div class="other ${o.skipTurns ? 'skip' : ''}" title="${esc(o.name)}: ${o.points} points${o.skipTurns ? ', misses next turn' : ''}">
@@ -492,13 +493,18 @@ function renderHud(): void {
 }
 
 hud.addEventListener('click', async (e) => {
+  const zoom=(e.target as HTMLElement).closest<HTMLButtonElement>('[data-zoom]');
+  if(zoom){board.zoomLevel=Number(zoom.dataset.zoom);zoom.parentElement!.outerHTML=zoomButtons(board.zoomLevel);return;}
   const el = (e.target as HTMLElement).closest('[data-act]') as HTMLButtonElement | null;
   if (!el || el.disabled || !state) return;
   const act = el.dataset.act;
-  if (act === 'view') { board.toggleView(); renderHud(); return; }
+
   if (act === 'pause' && !busy) return showPause();
   if (busy || state.phase !== 'turn') return;
-  if (act === 'roll') return doRoll();
+  if (act === 'roll') {
+    if(state.setup.chooseTimer)state.setup.timer=hud.querySelector<HTMLInputElement>('[data-turn-clock]')?.checked??true;
+    return doRoll();
+  }
   if (act === 'power') {
     const power = el.dataset.v as PowerKind;
     if (power === 'pushback') return pickPushTarget();

@@ -59,3 +59,8 @@ export const overArt = `<svg width="390" height="300" viewBox="0 0 390 300" aria
 <path d="M232 90v130" stroke="#fff" stroke-width="4"/><path d="M237 98l70 104h-70z" fill="#fff"/><path d="M228 108l-56 94h56z" fill="#CDE9F7"/>
 <path d="M150 220h170l-24 36H174z" fill="#2BA8E0"/><path d="M232 90l26 8-26 8z" fill="#FFC23D"/>
 </svg>`;
+
+export function zoomButtons(level:number):string {
+  return '<div class="map-zoom" role="group" aria-label="Map zoom">'+[1,2,3].map(n=>
+    `<button type="button" data-zoom="${n}" aria-pressed="${n===level}" aria-label="Zoom ${n} times">${n}×</button>`).join('')+'</div>';
+}

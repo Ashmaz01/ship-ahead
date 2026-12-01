@@ -44,7 +44,7 @@ export default class BoardScene extends Phaser.Scene {
     this.panic.setVisible(!!token && this.danger && !!token.box.visible);
     if(token && this.danger)this.panic.setPosition(token.box.x+14,token.box.y-53);
   }
-  overview = false;
+  zoomLevel = 3;
   private activeId = 0;
   private lavaFront = 0;
   private board: Tile[] = [];
@@ -74,7 +74,7 @@ export default class BoardScene extends Phaser.Scene {
   }
 
   /** Paints a new game: pillars, lava and player tokens. */
-  setup(s: GameState, overview = false): void {
+  setup(s: GameState, zoomLevel = 3): void {
     this.departed=s.escapeOrder.length; this.danger=false;
     this.board = s.board;
     this.lavaFront = s.lavaFront;
@@ -92,16 +92,16 @@ export default class BoardScene extends Phaser.Scene {
     }
     this.paint();
     this.placeTokens(false);
-    this.overview = overview;
+    this.zoomLevel = zoomLevel;
     this.focusPlayer(s.current);
     this.frameBoard(0, true);
   }
 
   async revealIsland(): Promise<void> {
-    this.overview = true;
+    this.zoomLevel = 1;
     this.frameBoard(0, true);
     await this.wait(1100);
-    this.overview = false;
+    this.zoomLevel = 3;
     await this.wait(900);
   }
 
@@ -113,8 +113,8 @@ export default class BoardScene extends Phaser.Scene {
   private frameBoard(delta: number, snap = false): void {
     const camera = this.cameras.main;
     const actor = this.tokens.get(this.activeId)?.box;
-    const wide = this.overview || !actor;
-    const zoom = wide ? VIEW.w * 2 / 1600 : 2.65;
+    const wide = this.zoomLevel===1 || !actor;
+    const zoom = (VIEW.w * 2 / 1600) * (wide ? 1 : this.zoomLevel);
     const immediate = snap || reducedMotion();
     const blend = immediate ? 1 : 1 - Math.exp(-delta / 165);
     const nextZoom = Phaser.Math.Linear(camera.zoom, zoom, blend);
@@ -122,20 +122,14 @@ export default class BoardScene extends Phaser.Scene {
     const halfW = camera.width / (2 * nextZoom);
     const halfH = camera.height / (2 * nextZoom);
     const x = wide ? 768 : Phaser.Math.Clamp(actor.x + this.lookAhead.x, halfW, 1536 - halfW);
-    const y = wide ? 512 : Phaser.Math.Clamp(actor.y - 20 + this.lookAhead.y, halfH, 1024 - halfH);
+    const y = wide ? 512 : halfH >= 512 ? 512 : Phaser.Math.Clamp(actor.y - 20 + this.lookAhead.y, halfH, 1024 - halfH);
     this.framing.x += (x - this.framing.x) * blend;
     this.framing.y += (y - this.framing.y) * blend;
     camera.centerOn(this.framing.x, this.framing.y);
   }
 
-  toggleView(): void {
-    this.overview = !this.overview;
-    this.focusPlayer(this.activeId);
-  }
-
-  /** Plays rule events in order. Resolves when the board has caught up. */
-  async play(events: GameEvent[], keepView = false): Promise<void> {
-    if (!keepView && events.some(e=>e.type==='move'||e.type==='lavaHit')) this.overview = false;
+  /** Plays rule events while preserving the zoom selected on this device. */
+  async play(events: GameEvent[]): Promise<void> {
     for (const e of events) {
       if (e.type === 'move') await this.hop(e.playerId, e.from, e.to);
       else if (e.type === 'lava') {
