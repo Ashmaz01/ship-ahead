@@ -1,0 +1,32 @@
+# Generate ShipAhead.xcodeproj with `xcodegen` after copying dist/ to build/game (see README.md).
+name: ShipAhead
+options:
+  bundleIdPrefix: com.ashmaz
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ShipAhead:
+    type: application
+    platform: iOS
+    sources:
+      - path: ShipAhead
+      - path: build/game
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: ShipAhead
+        PRODUCT_BUNDLE_IDENTIFIER: com.ashmaz.shipahead.volcanicmath
+        INFOPLIST_FILE: ShipAhead/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic

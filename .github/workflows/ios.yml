@@ -1,0 +1,95 @@
+name: Ship Ahead iOS
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['src/**', 'public/**', 'index.html', 'package*.json', 'scripts/build-client.mjs', 'ios/**', '.github/workflows/ios.yml']
+  push:
+    branches: [main, claude/project-thread-9927wp]
+    paths: ['src/**', 'public/**', 'index.html', 'package*.json', 'scripts/build-client.mjs', 'ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Build the web game
+        run: |
+          npm ci
+          npm run build
+          mkdir -p ios/build/game
+          rsync -a --delete --exclude server --exclude .openai dist/ ios/build/game/
+      - name: Generate Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodebuild -version
+          xcodegen generate
+      - name: Build and launch on the iPhone simulator
+        working-directory: ios
+        run: |
+          xcodebuild -project ShipAhead.xcodeproj -scheme ShipAhead -configuration Debug \
+            -sdk iphonesimulator -derivedDataPath "$RUNNER_TEMP/sim" CODE_SIGNING_ALLOWED=NO build | tail -n 20
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          devices=[d for rt,ds in json.load(sys.stdin)["devices"].items() if "iOS" in rt for d in ds if d["name"].startswith("iPhone")]
+          best=[d for d in devices if "Pro Max" in d["name"]] or devices
+          print(best[-1]["udid"])')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/sim/Build/Products/Debug-iphonesimulator/ShipAhead.app"
+          xcrun simctl launch "$UDID" com.ashmaz.shipahead.volcanicmath
+          sleep 25
+          mkdir -p "$RUNNER_TEMP/shots"
+          xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/home.png"
+          xcrun simctl spawn "$UDID" launchctl list | grep -q shipahead || { echo "App is not running"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ship-Ahead-iOS-simulator-screenshot
+          path: ${{ runner.temp }}/shots
+      - name: Archive, sign and upload to App Store Connect
+        if: github.event_name != 'pull_request' && env.ASC_KEY_P8 != '' && env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.APPLE_TEAM_ID != ''
+        working-directory: ios
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$KEY"' EXIT
+          printf '%s' "$ASC_KEY_P8" | base64 -d > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          BUILD="${{ github.run_number }}.${{ github.run_attempt }}"
+          xcodebuild -project ShipAhead.xcodeproj -scheme ShipAhead -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/ShipAhead.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD" "${AUTH[@]}" archive | tail -n 30
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/ShipAhead.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}"
+          echo "Uploaded build $BUILD (version 1.2) to App Store Connect. It appears in TestFlight after processing." >> "$GITHUB_STEP_SUMMARY"
+      - name: Note when upload is skipped
+        if: github.event_name != 'pull_request' && (env.ASC_KEY_P8 == '' || env.ASC_KEY_ID == '' || env.ASC_ISSUER_ID == '' || env.APPLE_TEAM_ID == '')
+        run: echo "Not uploaded - add ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and APPLE_TEAM_ID as Actions secrets (see ios/README.md)." >> "$GITHUB_STEP_SUMMARY"
