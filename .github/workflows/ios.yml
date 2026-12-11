@@ -69,7 +69,12 @@ jobs:
         run: |
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$KEY"' EXIT
-          printf '%s' "$ASC_KEY_P8" | base64 -d > "$KEY"
+          # Accept the .p8 file pasted as-is or as base64.
+          if printf '%s' "$ASC_KEY_P8" | grep -q 'BEGIN PRIVATE KEY'; then
+            printf '%s\n' "$ASC_KEY_P8" > "$KEY"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 -d > "$KEY"
+          fi
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           BUILD="${{ github.run_number }}.${{ github.run_attempt }}"
           xcodebuild -project ShipAhead.xcodeproj -scheme ShipAhead -configuration Release \

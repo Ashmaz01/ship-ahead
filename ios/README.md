@@ -17,7 +17,7 @@ The Xcode project is generated, not committed. The `Ship Ahead iOS` workflow on 
 4. Add these repository Actions secrets:
    - `ASC_KEY_ID`: the key ID
    - `ASC_ISSUER_ID`: the issuer ID shown above the keys list
-   - `ASC_KEY_P8`: the `.p8` file as base64 (`base64 -i AuthKey_XXXX.p8 | pbcopy` on a Mac, or `base64 -w0` on Linux)
+   - `ASC_KEY_P8`: the whole text of the `.p8` file, pasted as-is (base64 of it also works)
    - `APPLE_TEAM_ID`: the 10-character Team ID from the Membership page
 
 The workflow only uploads. Submitting a build for review stays a manual step in App Store Connect.
